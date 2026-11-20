@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'models/reminder.dart';
 import 'reminder_pages.dart';
+import 'services/reminder_repository.dart';
+import 'services/reminder_scheduler.dart';
 
 void main() {
   runApp(const EasyRemindersApp());
@@ -42,12 +44,32 @@ class ReminderHomePage extends StatefulWidget {
 class _ReminderHomePageState extends State<ReminderHomePage> {
   int _selectedIndex = 0;
   late List<Reminder> _reminders;
+  ReminderRepository? _repository;
 
   @override
   void initState() {
     super.initState();
+    _reminders = [];
+    _loadReminders();
+  }
+
+  Future<void> _loadReminders() async {
+    final repository = await ReminderRepository.create();
+    var stored = repository.load();
+    if (stored.isEmpty) {
+      stored = _createStarterReminders();
+      await repository.save(stored);
+    }
+    if (!mounted) return;
+    setState(() {
+      _repository = repository;
+      _reminders = stored;
+    });
+  }
+
+  List<Reminder> _createStarterReminders() {
     final now = DateTime.now();
-    _reminders = [
+    return [
       Reminder(
         id: '1',
         title: 'Morning walk',
@@ -82,6 +104,10 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
     ];
   }
 
+  Future<void> _persist() async {
+    await _repository?.save(_reminders);
+  }
+
   void _openEditor({Reminder? reminder}) {
     showModalBottomSheet<void>(
       context: context,
@@ -99,32 +125,19 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
               _reminders[index] = saved;
             }
           });
+          _persist();
         },
       ),
     );
   }
 
   void _complete(Reminder reminder) {
-    final now = DateTime.now();
-    final interval = reminder.recurrenceInterval;
-    final next = interval == null
-        ? now.add(const Duration(days: 1))
-        : now.add(interval);
-    final updated = reminder.copyWith(
-      lastCompletedAt: now,
-      nextScheduledAt: next,
-      completions: [
-        ...reminder.completions,
-        ReminderCompletion(
-          completedAt: now,
-          scheduledAt: reminder.nextScheduledAt ?? reminder.scheduledAt,
-        ),
-      ],
-    );
+    final updated = ReminderScheduler.complete(reminder);
     setState(() {
       final index = _reminders.indexWhere((item) => item.id == reminder.id);
       _reminders[index] = updated;
     });
+    _persist();
   }
 
   @override
@@ -139,6 +152,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
           setState(() {
             _reminders.removeWhere((item) => item.id == reminder.id);
           });
+          _persist();
         },
         onComplete: _complete,
       ),
