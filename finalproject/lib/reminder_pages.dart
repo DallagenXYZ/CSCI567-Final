@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'models/reminder.dart';
+import 'services/firebase_service.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({
@@ -319,7 +320,18 @@ class HistoryPage extends StatelessWidget {
 }
 
 class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({
+    super.key,
+    required this.firebaseStatus,
+    required this.accountEmail,
+    required this.onOpenAccount,
+    required this.onSignOut,
+  });
+
+  final FirebaseStatus firebaseStatus;
+  final String? accountEmail;
+  final VoidCallback onOpenAccount;
+  final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -332,24 +344,33 @@ class SettingsPage extends StatelessWidget {
               ?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 16),
-        const Card(
+        Card(
           child: Column(
             children: [
               ListTile(
-                leading: Icon(Icons.cloud_outlined),
-                title: Text('Firebase'),
+                leading: const Icon(Icons.cloud_outlined),
+                title: const Text('Firebase account'),
                 subtitle: Text(
-                  'Authentication and synchronization not configured',
+                  firebaseStatus.isConfigured
+                      ? accountEmail == null
+                            ? 'Sign in to synchronize reminders'
+                            : 'Signed in as $accountEmail'
+                      : firebaseStatus.error ??
+                            'Authentication and synchronization not configured',
+                ),
+                trailing: FilledButton(
+                  onPressed: accountEmail == null ? onOpenAccount : onSignOut,
+                  child: Text(accountEmail == null ? 'Sign in' : 'Sign out'),
                 ),
               ),
-              Divider(height: 1),
-              ListTile(
+              const Divider(height: 1),
+              const ListTile(
                 leading: Icon(Icons.notifications_outlined),
                 title: Text('Notifications'),
                 subtitle: Text('Configure Android notification permissions'),
               ),
-              Divider(height: 1),
-              ListTile(
+              const Divider(height: 1),
+              const ListTile(
                 leading: Icon(Icons.location_on_outlined),
                 title: Text('Location'),
                 subtitle: Text('Configure Android geofencing permissions'),
@@ -358,6 +379,186 @@ class SettingsPage extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+typedef AccountAction = Future<void> Function(String email, String password);
+
+class AccountSheet extends StatefulWidget {
+  const AccountSheet({
+    super.key,
+    required this.isConfigured,
+    required this.accountEmail,
+    required this.onRegister,
+    required this.onSignIn,
+    required this.onSignOut,
+  });
+
+  final bool isConfigured;
+  final String? accountEmail;
+  final AccountAction onRegister;
+  final AccountAction onSignIn;
+  final Future<void> Function() onSignOut;
+
+  @override
+  State<AccountSheet> createState() => _AccountSheetState();
+}
+
+class _AccountSheetState extends State<AccountSheet> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _register = false;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      if (_register) {
+        await widget.onRegister(
+          _emailController.text.trim(),
+          _passwordController.text,
+        );
+      } else {
+        await widget.onSignIn(
+          _emailController.text.trim(),
+          _passwordController.text,
+        );
+      }
+      if (mounted) Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    if (!widget.isConfigured) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(20, 8, 20, bottom + 24),
+        child: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Firebase setup required',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            SizedBox(height: 8),
+            Text(
+              'Run FlutterFire configuration for this project, then restart the app.',
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (widget.accountEmail != null) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(20, 8, 20, bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Signed in',
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            Text(widget.accountEmail!),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () async {
+                  final navigator = Navigator.of(context);
+                  await widget.onSignOut();
+                  if (mounted) navigator.pop();
+                },
+                child: const Text('Sign out'),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 8, 20, bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _register ? 'Create account' : 'Sign in',
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Password',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _loading ? null : _submit,
+                child: Text(_register ? 'Create account' : 'Sign in'),
+              ),
+            ),
+            TextButton(
+              onPressed: _loading
+                  ? null
+                  : () => setState(() => _register = !_register),
+              child: Text(
+                _register
+                    ? 'Already have an account? Sign in'
+                    : 'Need an account? Create one',
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

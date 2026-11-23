@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import 'models/reminder.dart';
 import 'reminder_pages.dart';
 import 'services/reminder_repository.dart';
 import 'services/reminder_scheduler.dart';
+import 'services/firebase_service.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await FirebaseService.initialize();
   runApp(const EasyRemindersApp());
 }
 
@@ -45,12 +51,35 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
   int _selectedIndex = 0;
   late List<Reminder> _reminders;
   ReminderRepository? _repository;
+  User? _firebaseUser;
+  StreamSubscription<List<Reminder>>? _firebaseReminderSubscription;
 
   @override
   void initState() {
     super.initState();
     _reminders = [];
     _loadReminders();
+    if (FirebaseService.status.isConfigured) {
+      FirebaseService.authChanges().listen((user) {
+        if (!mounted) return;
+        setState(() => _firebaseUser = user);
+        _firebaseReminderSubscription?.cancel();
+        _firebaseReminderSubscription = null;
+        if (user != null) {
+          _firebaseReminderSubscription =
+              FirebaseService.watchReminders(user.uid).listen((reminders) {
+                if (!mounted) return;
+                setState(() => _reminders = reminders);
+              });
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _firebaseReminderSubscription?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadReminders() async {
@@ -108,6 +137,50 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
     await _repository?.save(_reminders);
   }
 
+  Future<void> _syncReminder(Reminder reminder) async {
+    await _persist();
+    final user = _firebaseUser;
+    if (user != null) {
+      await FirebaseService.saveReminder(user.uid, reminder);
+    }
+  }
+
+  Future<void> _syncDelete(String reminderId) async {
+    await _persist();
+    final user = _firebaseUser;
+    if (user != null) {
+      await FirebaseService.deleteReminder(user.uid, reminderId);
+    }
+  }
+
+  Future<void> _syncCompletion(Reminder reminder) async {
+    await _persist();
+    final user = _firebaseUser;
+    if (user != null) {
+      await FirebaseService.recordCompletion(user.uid, reminder);
+    }
+  }
+
+  void _openAccountSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => AccountSheet(
+        isConfigured: FirebaseService.status.isConfigured,
+        accountEmail: _firebaseUser?.email,
+        onRegister: (email, password) async {
+          await FirebaseService.register(email, password);
+        },
+        onSignIn: (email, password) async {
+          await FirebaseService.signIn(email, password);
+        },
+        onSignOut: FirebaseService.signOut,
+      ),
+    );
+  }
+
   void _openEditor({Reminder? reminder}) {
     showModalBottomSheet<void>(
       context: context,
@@ -125,7 +198,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
               _reminders[index] = saved;
             }
           });
-          _persist();
+          _syncReminder(saved);
         },
       ),
     );
@@ -137,7 +210,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
       final index = _reminders.indexWhere((item) => item.id == reminder.id);
       _reminders[index] = updated;
     });
-    _persist();
+    _syncCompletion(updated);
   }
 
   @override
@@ -152,12 +225,17 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
           setState(() {
             _reminders.removeWhere((item) => item.id == reminder.id);
           });
-          _persist();
+          _syncDelete(reminder.id);
         },
         onComplete: _complete,
       ),
       HistoryPage(reminders: _reminders),
-      const SettingsPage(),
+      SettingsPage(
+        firebaseStatus: FirebaseService.status,
+        accountEmail: _firebaseUser?.email,
+        onOpenAccount: () => _openAccountSheet(),
+        onSignOut: () => FirebaseService.signOut(),
+      ),
     ];
 
     return Scaffold(
