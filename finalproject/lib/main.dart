@@ -8,10 +8,12 @@ import 'reminder_pages.dart';
 import 'services/reminder_repository.dart';
 import 'services/reminder_scheduler.dart';
 import 'services/firebase_service.dart';
+import 'services/reminder_notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await FirebaseService.initialize();
+  await ReminderNotificationService.instance.initialize();
   runApp(const EasyRemindersApp());
 }
 
@@ -70,6 +72,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
               FirebaseService.watchReminders(user.uid).listen((reminders) {
                 if (!mounted) return;
                 setState(() => _reminders = reminders);
+                ReminderNotificationService.instance.syncReminders(reminders);
               });
         }
       });
@@ -94,6 +97,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
       _repository = repository;
       _reminders = stored;
     });
+    await ReminderNotificationService.instance.syncReminders(stored);
   }
 
   List<Reminder> _createStarterReminders() {
@@ -139,6 +143,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
 
   Future<void> _syncReminder(Reminder reminder) async {
     await _persist();
+    await ReminderNotificationService.instance.scheduleReminder(reminder);
     final user = _firebaseUser;
     if (user != null) {
       await FirebaseService.saveReminder(user.uid, reminder);
@@ -147,6 +152,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
 
   Future<void> _syncDelete(String reminderId) async {
     await _persist();
+    await ReminderNotificationService.instance.cancelReminder(reminderId);
     final user = _firebaseUser;
     if (user != null) {
       await FirebaseService.deleteReminder(user.uid, reminderId);
@@ -155,6 +161,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
 
   Future<void> _syncCompletion(Reminder reminder) async {
     await _persist();
+    await ReminderNotificationService.instance.scheduleReminder(reminder);
     final user = _firebaseUser;
     if (user != null) {
       await FirebaseService.recordCompletion(user.uid, reminder);
@@ -235,6 +242,17 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
         accountEmail: _firebaseUser?.email,
         onOpenAccount: () => _openAccountSheet(),
         onSignOut: () => FirebaseService.signOut(),
+        notificationsSupported:
+            ReminderNotificationService.instance.isSupported,
+        notificationsEnabled:
+            ReminderNotificationService.instance.notificationsEnabled,
+        exactAlarmsEnabled:
+            ReminderNotificationService.instance.exactAlarmsEnabled,
+        onRequestNotificationPermissions: () async {
+          await ReminderNotificationService.instance.requestPermissions();
+          await ReminderNotificationService.instance.syncReminders(_reminders);
+          if (mounted) setState(() {});
+        },
       ),
     ];
 
