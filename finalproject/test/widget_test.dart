@@ -29,4 +29,19 @@ void main() {
     expect(find.text('New reminder'), findsWidgets);
     expect(find.text('Save reminder'), findsOneWidget);
   });
+
+  testWidgets('Reminder editor exposes missed-alert retry options', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const EasyRemindersApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.add_circle_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Repeat alerts if missed'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Retry interval'), findsOneWidget);
+    expect(find.text('Stop retrying after'), findsOneWidget);
+  });
 }

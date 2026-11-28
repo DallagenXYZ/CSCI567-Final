@@ -47,6 +47,8 @@ class Reminder {
     required this.type,
     required this.scheduledAt,
     this.recurrenceInterval,
+    this.missedRetryInterval,
+    this.missedRetryDuration,
     this.allowedWindowStart,
     this.allowedWindowEnd,
     this.lastCompletedAt,
@@ -64,6 +66,8 @@ class Reminder {
   final ReminderType type;
   final DateTime scheduledAt;
   final Duration? recurrenceInterval;
+  final Duration? missedRetryInterval;
+  final Duration? missedRetryDuration;
   final TimeOfDay? allowedWindowStart;
   final TimeOfDay? allowedWindowEnd;
   final DateTime? lastCompletedAt;
@@ -81,6 +85,8 @@ class Reminder {
     'type': type.name,
     'scheduledAt': scheduledAt.toIso8601String(),
     'recurrenceIntervalHours': recurrenceInterval?.inHours,
+    'missedRetryIntervalMinutes': missedRetryInterval?.inMinutes,
+    'missedRetryDurationMinutes': missedRetryDuration?.inMinutes,
     'allowedWindowStart': allowedWindowStart == null
         ? null
         : '${allowedWindowStart!.hour}:${allowedWindowStart!.minute}',
@@ -107,6 +113,8 @@ class Reminder {
     }
 
     final intervalHours = json['recurrenceIntervalHours'] as int?;
+    final retryIntervalMinutes = json['missedRetryIntervalMinutes'] as int?;
+    final retryDurationMinutes = json['missedRetryDurationMinutes'] as int?;
     return Reminder(
       id: json['id']! as String,
       title: json['title']! as String,
@@ -116,6 +124,12 @@ class Reminder {
       recurrenceInterval: intervalHours == null
           ? null
           : Duration(hours: intervalHours),
+      missedRetryInterval: retryIntervalMinutes == null
+          ? null
+          : Duration(minutes: retryIntervalMinutes),
+      missedRetryDuration: retryDurationMinutes == null
+          ? null
+          : Duration(minutes: retryDurationMinutes),
       allowedWindowStart: parseTime(json['allowedWindowStart']),
       allowedWindowEnd: parseTime(json['allowedWindowEnd']),
       lastCompletedAt: json['lastCompletedAt'] == null
@@ -143,6 +157,8 @@ class Reminder {
     ReminderType? type,
     DateTime? scheduledAt,
     Duration? recurrenceInterval,
+    Duration? missedRetryInterval,
+    Duration? missedRetryDuration,
     TimeOfDay? allowedWindowStart,
     TimeOfDay? allowedWindowEnd,
     DateTime? lastCompletedAt,
@@ -160,6 +176,8 @@ class Reminder {
       type: type ?? this.type,
       scheduledAt: scheduledAt ?? this.scheduledAt,
       recurrenceInterval: recurrenceInterval ?? this.recurrenceInterval,
+      missedRetryInterval: missedRetryInterval ?? this.missedRetryInterval,
+      missedRetryDuration: missedRetryDuration ?? this.missedRetryDuration,
       allowedWindowStart: allowedWindowStart ?? this.allowedWindowStart,
       allowedWindowEnd: allowedWindowEnd ?? this.allowedWindowEnd,
       lastCompletedAt: lastCompletedAt ?? this.lastCompletedAt,

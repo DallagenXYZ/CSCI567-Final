@@ -80,40 +80,75 @@ class ReminderNotificationService {
       return;
     }
 
-    final scheduledAt = reminder.nextScheduledAt ?? reminder.scheduledAt;
-    final withinWindow = ReminderScheduler.applyAllowedWindow(
-      scheduledAt,
+    await cancelReminder(reminder.id);
+    final now = DateTime.now();
+    final dueAt = ReminderScheduler.applyAllowedWindow(
+      reminder.nextScheduledAt ?? reminder.scheduledAt,
       reminder.allowedWindowStart,
       reminder.allowedWindowEnd,
     );
-    if (!withinWindow.isAfter(DateTime.now())) return;
+    final notificationTimes = <({DateTime scheduledAt, bool retry})>[];
 
-    await _plugin.zonedSchedule(
-      id: _notificationId(reminder.id),
-      title: reminder.title,
-      body: reminder.description.isEmpty
-          ? 'Your reminder is due.'
-          : reminder.description,
-      scheduledDate: timezone.TZDateTime.from(withinWindow, timezone.local),
-      notificationDetails: const NotificationDetails(
-        android: AndroidNotificationDetails(
-          _channelId,
-          _channelName,
-          channelDescription: 'Scheduled alerts for your reminders.',
-          importance: Importance.high,
-          priority: Priority.high,
+    if (dueAt.isAfter(now)) {
+      notificationTimes.add((scheduledAt: dueAt, retry: false));
+    }
+
+    final retryInterval = reminder.missedRetryInterval;
+    final retryDuration = reminder.missedRetryDuration;
+    if (retryInterval != null && retryDuration != null) {
+      notificationTimes.addAll(
+        ReminderScheduler.missedRetryTimes(
+          dueAt: dueAt,
+          now: now,
+          interval: retryInterval,
+          duration: retryDuration,
+          windowStart: reminder.allowedWindowStart,
+          windowEnd: reminder.allowedWindowEnd,
+        ).map((time) => (scheduledAt: time, retry: true)),
+      );
+    }
+
+    for (final (index, item) in notificationTimes.indexed) {
+      await _plugin.zonedSchedule(
+        id: item.retry
+            ? _notificationId('${reminder.id}:retry:$index')
+            : _notificationId(reminder.id),
+        title: reminder.title,
+        body: item.retry
+            ? 'Missed reminder: ${reminder.title}'
+            : reminder.description.isEmpty
+            ? 'Your reminder is due.'
+            : reminder.description,
+        scheduledDate: timezone.TZDateTime.from(
+          item.scheduledAt,
+          timezone.local,
         ),
-      ),
-      androidScheduleMode: _exactAlarmsEnabled
-          ? AndroidScheduleMode.exactAllowWhileIdle
-          : AndroidScheduleMode.inexactAllowWhileIdle,
-      payload: reminder.id,
-    );
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _channelId,
+            _channelName,
+            channelDescription: 'Scheduled alerts for your reminders.',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: _exactAlarmsEnabled
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+        payload: reminder.id,
+      );
+    }
   }
 
   Future<void> cancelReminder(String reminderId) async {
     if (!isSupported || !_initialized) return;
-    await _plugin.cancel(id: _notificationId(reminderId));
+    final scheduled = await _plugin.pendingNotificationRequests();
+    for (final notification in scheduled) {
+      if (notification.payload == reminderId ||
+          notification.id == _notificationId(reminderId)) {
+        await _plugin.cancel(id: notification.id);
+      }
+    }
   }
 
   Future<void> syncReminders(Iterable<Reminder> reminders) async {

@@ -605,6 +605,9 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
   late ReminderType _type;
   late DateTime _scheduledAt;
   int _recurrenceHours = 24;
+  bool _missedRetriesEnabled = false;
+  int _missedRetryIntervalMinutes = 15;
+  int _missedRetryDurationHours = 2;
 
   @override
   void initState() {
@@ -618,6 +621,13 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
         reminder?.scheduledAt ??
         DateTime.now().add(const Duration(hours: 1));
     _recurrenceHours = reminder?.recurrenceInterval?.inHours ?? 24;
+    _missedRetriesEnabled =
+        reminder?.missedRetryInterval != null &&
+        reminder?.missedRetryDuration != null;
+    _missedRetryIntervalMinutes =
+        reminder?.missedRetryInterval?.inMinutes ?? 15;
+    _missedRetryDurationHours = (reminder?.missedRetryDuration?.inHours ?? 2)
+        .clamp(1, 8);
   }
 
   @override
@@ -666,6 +676,12 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
         type: _type,
         scheduledAt: _scheduledAt,
         recurrenceInterval: recurrence,
+        missedRetryInterval: _missedRetriesEnabled
+            ? Duration(minutes: _missedRetryIntervalMinutes)
+            : null,
+        missedRetryDuration: _missedRetriesEnabled
+            ? Duration(hours: _missedRetryDurationHours)
+            : null,
         nextScheduledAt: _scheduledAt,
         isActive: existing?.isActive ?? true,
         lastCompletedAt: existing?.lastCompletedAt,
@@ -752,6 +768,57 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
                 onChanged: (value) {
                   if (value != null) {
                     setState(() => _recurrenceHours = value);
+                  }
+                },
+              ),
+            ],
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Repeat alerts if missed'),
+              subtitle: const Text(
+                'Stop retrying after the selected time limit.',
+              ),
+              value: _missedRetriesEnabled,
+              onChanged: (value) {
+                setState(() => _missedRetriesEnabled = value);
+              },
+            ),
+            if (_missedRetriesEnabled) ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                initialValue: _missedRetryIntervalMinutes,
+                decoration: const InputDecoration(
+                  labelText: 'Retry interval',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 15, child: Text('Every 15 minutes')),
+                  DropdownMenuItem(value: 30, child: Text('Every 30 minutes')),
+                  DropdownMenuItem(value: 60, child: Text('Every hour')),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _missedRetryIntervalMinutes = value);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                initialValue: _missedRetryDurationHours,
+                decoration: const InputDecoration(
+                  labelText: 'Stop retrying after',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('1 hour')),
+                  DropdownMenuItem(value: 2, child: Text('2 hours')),
+                  DropdownMenuItem(value: 4, child: Text('4 hours')),
+                  DropdownMenuItem(value: 8, child: Text('8 hours')),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _missedRetryDurationHours = value);
                   }
                 },
               ),
