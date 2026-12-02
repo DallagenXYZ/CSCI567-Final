@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:finalproject/models/completion_history_entry.dart';
 import 'package:finalproject/main.dart';
+import 'package:finalproject/reminder_pages.dart';
 
 void main() {
   setUp(() {
@@ -43,5 +45,28 @@ void main() {
 
     expect(find.text('Retry interval'), findsOneWidget);
     expect(find.text('Stop retrying after'), findsOneWidget);
+  });
+
+  testWidgets('History page displays synchronized completion entries', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HistoryPage(
+          entries: [
+            CompletionHistoryEntry(
+              id: 'walk_1',
+              reminderId: 'walk',
+              reminderTitle: 'Morning walk',
+              completedAt: DateTime(2026, 12, 6, 8),
+              scheduledAt: DateTime(2026, 12, 6, 7),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.text('Completion history'), findsOneWidget);
+    expect(find.text('Morning walk'), findsOneWidget);
   });
 }
