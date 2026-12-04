@@ -10,11 +10,13 @@ import 'services/reminder_repository.dart';
 import 'services/reminder_scheduler.dart';
 import 'services/firebase_service.dart';
 import 'services/reminder_notification_service.dart';
+import 'services/location_geofence_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await FirebaseService.initialize();
   await ReminderNotificationService.instance.initialize();
+  await LocationGeofenceService.instance.initialize();
   runApp(const EasyRemindersApp());
 }
 
@@ -95,15 +97,17 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
 
     if (user == null) {
       ReminderNotificationService.instance.syncReminders(_reminders);
+      _syncLocationGeofences(_reminders);
       return;
     }
 
     _firebaseReminderSubscription = FirebaseService.watchReminders(user.uid)
         .listen(
-          (reminders) {
+          (reminders) async {
             if (!mounted) return;
             setState(() => _reminders = reminders);
             ReminderNotificationService.instance.syncReminders(reminders);
+            await _syncLocationGeofences(reminders);
           },
           onError: (Object error, StackTrace stackTrace) {
             if (!mounted) return;
@@ -153,6 +157,12 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
       }
     });
     await ReminderNotificationService.instance.syncReminders(_reminders);
+    await _syncLocationGeofences(_reminders);
+  }
+
+  Future<void> _syncLocationGeofences(Iterable<Reminder> reminders) async {
+    await LocationGeofenceService.instance.syncGeofences(reminders);
+    if (mounted) setState(() {});
   }
 
   List<Reminder> _createStarterReminders() {
@@ -199,6 +209,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
   Future<void> _syncReminder(Reminder reminder) async {
     await _persist();
     await ReminderNotificationService.instance.scheduleReminder(reminder);
+    await _syncLocationGeofences(_reminders);
     final user = _firebaseUser;
     if (user != null) {
       await FirebaseService.saveReminder(user.uid, reminder);
@@ -208,6 +219,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
   Future<void> _syncDelete(String reminderId) async {
     await _persist();
     await ReminderNotificationService.instance.cancelReminder(reminderId);
+    await LocationGeofenceService.instance.removeGeofence(reminderId);
     final user = _firebaseUser;
     if (user != null) {
       await FirebaseService.deleteReminder(user.uid, reminderId);
@@ -217,6 +229,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
   Future<void> _syncCompletion(Reminder reminder) async {
     await _persist();
     await ReminderNotificationService.instance.scheduleReminder(reminder);
+    await _syncLocationGeofences(_reminders);
     final user = _firebaseUser;
     if (user != null) {
       await FirebaseService.recordCompletion(user.uid, reminder);
@@ -310,6 +323,19 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
         onRequestNotificationPermissions: () async {
           await ReminderNotificationService.instance.requestPermissions();
           await ReminderNotificationService.instance.syncReminders(_reminders);
+          await _syncLocationGeofences(_reminders);
+          if (mounted) setState(() {});
+        },
+        locationSupported: LocationGeofenceService.instance.isSupported,
+        locationPermissionGranted:
+            LocationGeofenceService.instance.permissionGranted,
+        locationError: LocationGeofenceService.instance.error,
+        onRequestLocationPermissions: () async {
+          final granted = await LocationGeofenceService.instance
+              .requestPermissions();
+          if (granted) {
+            await _syncLocationGeofences(_reminders);
+          }
           if (mounted) setState(() {});
         },
       ),

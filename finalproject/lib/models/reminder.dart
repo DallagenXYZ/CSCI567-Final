@@ -139,9 +139,9 @@ class Reminder {
           ? null
           : DateTime.parse(json['nextScheduledAt']! as String),
       isActive: json['isActive'] as bool? ?? true,
-      latitude: json['latitude'] as double?,
-      longitude: json['longitude'] as double?,
-      triggerRadiusMeters: json['triggerRadiusMeters'] as double?,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+      triggerRadiusMeters: (json['triggerRadiusMeters'] as num?)?.toDouble(),
       completions: (json['completions'] as List<Object?>? ?? [])
           .map(
             (value) =>
