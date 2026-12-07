@@ -3,6 +3,38 @@ import 'package:flutter/material.dart';
 import '../models/reminder.dart';
 
 class ReminderScheduler {
+  static List<DateTime> missedRetryTimes({
+    required DateTime dueAt,
+    required DateTime now,
+    required Duration interval,
+    required Duration duration,
+    TimeOfDay? windowStart,
+    TimeOfDay? windowEnd,
+    int maxRetries = 64,
+  }) {
+    if (interval <= Duration.zero ||
+        duration <= Duration.zero ||
+        maxRetries <= 0) {
+      return [];
+    }
+
+    final retryEnd = dueAt.add(duration);
+    var retryAt = dueAt.add(interval);
+    final results = <DateTime>[];
+    var attempts = 0;
+    while (!retryAt.isAfter(retryEnd) && attempts < maxRetries) {
+      final withinWindow = applyAllowedWindow(retryAt, windowStart, windowEnd);
+      if (withinWindow.isAfter(now) &&
+          !withinWindow.isAfter(retryEnd) &&
+          (results.isEmpty || results.last != withinWindow)) {
+        results.add(withinWindow);
+      }
+      retryAt = retryAt.add(interval);
+      attempts++;
+    }
+    return results;
+  }
+
   static Reminder complete(Reminder reminder, {DateTime? completedAt}) {
     final completionTime = completedAt ?? DateTime.now();
     final interval = reminder.recurrenceInterval;

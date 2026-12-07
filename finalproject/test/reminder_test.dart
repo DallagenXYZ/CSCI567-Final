@@ -55,6 +55,50 @@ void main() {
     expect(adjusted, scheduled);
   });
 
+  test(
+    'missed retries are bounded, future-only, and within the retry period',
+    () {
+      final dueAt = DateTime(2026, 12, 6, 8);
+      final retries = ReminderScheduler.missedRetryTimes(
+        dueAt: dueAt,
+        now: dueAt,
+        interval: const Duration(minutes: 15),
+        duration: const Duration(hours: 1),
+      );
+
+      expect(retries, [
+        dueAt.add(const Duration(minutes: 15)),
+        dueAt.add(const Duration(minutes: 30)),
+        dueAt.add(const Duration(minutes: 45)),
+        dueAt.add(const Duration(hours: 1)),
+      ]);
+    },
+  );
+
+  test('missed retry scheduler stops after retry window and caps alerts', () {
+    final dueAt = DateTime(2026, 12, 6, 8);
+    final retries = ReminderScheduler.missedRetryTimes(
+      dueAt: dueAt,
+      now: dueAt.add(const Duration(minutes: 35)),
+      interval: const Duration(minutes: 15),
+      duration: const Duration(hours: 1),
+    );
+
+    expect(retries, [
+      dueAt.add(const Duration(minutes: 45)),
+      dueAt.add(const Duration(hours: 1)),
+    ]);
+
+    final capped = ReminderScheduler.missedRetryTimes(
+      dueAt: dueAt,
+      now: dueAt,
+      interval: const Duration(minutes: 1),
+      duration: const Duration(hours: 3),
+      maxRetries: 5,
+    );
+    expect(capped, hasLength(5));
+  });
+
   test('repository persists and restores reminders', () async {
     SharedPreferences.setMockInitialValues({});
     final repository = await ReminderRepository.create();
@@ -65,6 +109,8 @@ void main() {
       type: ReminderType.recurring,
       scheduledAt: DateTime(2026, 12, 7, 8),
       recurrenceInterval: const Duration(hours: 24),
+      missedRetryInterval: const Duration(minutes: 30),
+      missedRetryDuration: const Duration(hours: 4),
       allowedWindowStart: const TimeOfDay(hour: 7, minute: 0),
       allowedWindowEnd: const TimeOfDay(hour: 10, minute: 0),
     );
@@ -77,5 +123,7 @@ void main() {
     expect(restored.single.title, 'Morning walk');
     expect(restored.single.type, ReminderType.recurring);
     expect(restored.single.allowedWindowStart?.hour, 7);
+    expect(restored.single.missedRetryInterval, const Duration(minutes: 30));
+    expect(restored.single.missedRetryDuration, const Duration(hours: 4));
   });
 }
