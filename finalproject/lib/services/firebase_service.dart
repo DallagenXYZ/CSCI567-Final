@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/reminder.dart';
+import '../firebase_options.dart';
 
 class FirebaseStatus {
   const FirebaseStatus({required this.isConfigured, this.error});
@@ -18,7 +19,9 @@ class FirebaseService {
 
   static Future<FirebaseStatus> initialize() async {
     try {
-      await Firebase.initializeApp();
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
       status = const FirebaseStatus(isConfigured: true);
     } on FirebaseException catch (error) {
       status = FirebaseStatus(
