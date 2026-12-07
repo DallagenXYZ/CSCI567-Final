@@ -326,12 +326,20 @@ class SettingsPage extends StatelessWidget {
     required this.accountEmail,
     required this.onOpenAccount,
     required this.onSignOut,
+    required this.notificationsSupported,
+    required this.notificationsEnabled,
+    required this.exactAlarmsEnabled,
+    required this.onRequestNotificationPermissions,
   });
 
   final FirebaseStatus firebaseStatus;
   final String? accountEmail;
   final VoidCallback onOpenAccount;
   final VoidCallback onSignOut;
+  final bool notificationsSupported;
+  final bool notificationsEnabled;
+  final bool exactAlarmsEnabled;
+  final VoidCallback onRequestNotificationPermissions;
 
   @override
   Widget build(BuildContext context) {
@@ -364,10 +372,28 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
               const Divider(height: 1),
-              const ListTile(
-                leading: Icon(Icons.notifications_outlined),
-                title: Text('Notifications'),
-                subtitle: Text('Configure Android notification permissions'),
+              ListTile(
+                leading: const Icon(Icons.notifications_outlined),
+                title: const Text('Notifications'),
+                subtitle: Text(
+                  !notificationsSupported
+                      ? 'Scheduled alerts are available in the Android app'
+                      : !notificationsEnabled
+                      ? 'Permission is required to deliver reminder alerts'
+                      : exactAlarmsEnabled
+                      ? 'Alerts can be scheduled at the requested time'
+                      : 'Alerts are enabled; Android may deliver them a little later',
+                ),
+                trailing:
+                    notificationsSupported &&
+                        (!notificationsEnabled || !exactAlarmsEnabled)
+                    ? OutlinedButton(
+                        onPressed: onRequestNotificationPermissions,
+                        child: Text(
+                          notificationsEnabled ? 'Improve timing' : 'Enable',
+                        ),
+                      )
+                    : null,
               ),
               const Divider(height: 1),
               const ListTile(

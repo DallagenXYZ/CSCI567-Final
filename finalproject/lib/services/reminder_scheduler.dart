@@ -33,19 +33,33 @@ class ReminderScheduler {
     final endMinutes = windowEnd.hour * 60 + windowEnd.minute;
     final scheduledMinutes = scheduled.hour * 60 + scheduled.minute;
 
-    if (scheduledMinutes >= startMinutes && scheduledMinutes <= endMinutes) {
+    if (startMinutes == endMinutes && scheduledMinutes == startMinutes) {
       return scheduled;
     }
 
-    var clamped = scheduledMinutes;
-    if (scheduledMinutes < startMinutes) clamped = startMinutes;
-    if (scheduledMinutes > endMinutes) clamped = endMinutes;
+    if (startMinutes < endMinutes &&
+        scheduledMinutes >= startMinutes &&
+        scheduledMinutes <= endMinutes) {
+      return scheduled;
+    }
+
+    if (startMinutes > endMinutes &&
+        (scheduledMinutes >= startMinutes || scheduledMinutes <= endMinutes)) {
+      return scheduled;
+    }
+
+    final goesToNextDay =
+        (startMinutes < endMinutes && scheduledMinutes > endMinutes) ||
+        (startMinutes == endMinutes && scheduledMinutes > startMinutes);
+    final targetDate = goesToNextDay
+        ? DateTime(scheduled.year, scheduled.month, scheduled.day + 1)
+        : scheduled;
     return DateTime(
-      scheduled.year,
-      scheduled.month,
-      scheduled.day,
-      clamped ~/ 60,
-      clamped % 60,
+      targetDate.year,
+      targetDate.month,
+      targetDate.day,
+      windowStart.hour,
+      windowStart.minute,
     );
   }
 }

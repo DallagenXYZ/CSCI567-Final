@@ -33,7 +33,7 @@ void main() {
     expect(completed.completions, hasLength(1));
   });
 
-  test('scheduler clamps a date into an allowed notification window', () {
+  test('scheduler moves an out-of-window reminder to the next window', () {
     final scheduled = DateTime(2026, 12, 6, 12);
     final adjusted = ReminderScheduler.applyAllowedWindow(
       scheduled,
@@ -41,7 +41,18 @@ void main() {
       const TimeOfDay(hour: 10, minute: 0),
     );
 
-    expect(adjusted.hour, 10);
+    expect(adjusted, DateTime(2026, 12, 7, 7));
+  });
+
+  test('scheduler preserves times inside an overnight window', () {
+    final scheduled = DateTime(2026, 12, 6, 23);
+    final adjusted = ReminderScheduler.applyAllowedWindow(
+      scheduled,
+      const TimeOfDay(hour: 20, minute: 0),
+      const TimeOfDay(hour: 5, minute: 0),
+    );
+
+    expect(adjusted, scheduled);
   });
 
   test('repository persists and restores reminders', () async {
