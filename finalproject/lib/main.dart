@@ -1,122 +1,227 @@
 import 'package:flutter/material.dart';
 
+import 'models/reminder.dart';
+import 'reminder_pages.dart';
+
 void main() {
-  runApp(const MyApp());
+  runApp(const EasyRemindersApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class EasyRemindersApp extends StatelessWidget {
+  const EasyRemindersApp({super.key});
 
-  // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
+      title: 'EasyReminders',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4F46E5)),
+        scaffoldBackgroundColor: const Color(0xFFF7F8FC),
+        cardTheme: const CardThemeData(
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(16)),
+          ),
+        ),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: const ReminderHomePage(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
+class ReminderHomePage extends StatefulWidget {
+  const ReminderHomePage({super.key});
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<ReminderHomePage> createState() => _ReminderHomePageState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class _ReminderHomePageState extends State<ReminderHomePage> {
+  int _selectedIndex = 0;
+  late List<Reminder> _reminders;
 
-  void _incrementCounter() {
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _reminders = [
+      Reminder(
+        id: '1',
+        title: 'Morning walk',
+        description: 'A 20 minute walk around the neighborhood.',
+        type: ReminderType.recurring,
+        scheduledAt: now.add(const Duration(hours: 2)),
+        nextScheduledAt: now.add(const Duration(hours: 2)),
+        recurrenceInterval: const Duration(hours: 24),
+        allowedWindowStart: const TimeOfDay(hour: 7, minute: 0),
+        allowedWindowEnd: const TimeOfDay(hour: 10, minute: 0),
+      ),
+      Reminder(
+        id: '2',
+        title: 'Drink water',
+        description: 'Complete a glass of water.',
+        type: ReminderType.dynamic,
+        scheduledAt: now.subtract(const Duration(hours: 2)),
+        nextScheduledAt: now.add(const Duration(hours: 5)),
+        recurrenceInterval: const Duration(hours: 2),
+      ),
+      Reminder(
+        id: '3',
+        title: 'Buy groceries',
+        description: 'Pick up milk and fresh produce.',
+        type: ReminderType.location,
+        scheduledAt: now.add(const Duration(days: 1)),
+        nextScheduledAt: now.add(const Duration(days: 1)),
+        latitude: 34.0522,
+        longitude: -118.2437,
+        triggerRadiusMeters: 250,
+      ),
+    ];
+  }
+
+  void _openEditor({Reminder? reminder}) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => ReminderEditorSheet(
+        reminder: reminder,
+        onSave: (saved) {
+          setState(() {
+            final index = _reminders.indexWhere((item) => item.id == saved.id);
+            if (index == -1) {
+              _reminders.insert(0, saved);
+            } else {
+              _reminders[index] = saved;
+            }
+          });
+        },
+      ),
+    );
+  }
+
+  void _complete(Reminder reminder) {
+    final now = DateTime.now();
+    final interval = reminder.recurrenceInterval;
+    final next = interval == null
+        ? now.add(const Duration(days: 1))
+        : now.add(interval);
+    final updated = reminder.copyWith(
+      lastCompletedAt: now,
+      nextScheduledAt: next,
+      completions: [
+        ...reminder.completions,
+        ReminderCompletion(
+          completedAt: now,
+          scheduledAt: reminder.nextScheduledAt ?? reminder.scheduledAt,
+        ),
+      ],
+    );
     setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
+      final index = _reminders.indexWhere((item) => item.id == reminder.id);
+      _reminders[index] = updated;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
+    final isWide = MediaQuery.sizeOf(context).width >= 800;
+    final pages = [
+      DashboardPage(
+        reminders: _reminders,
+        onCreate: () => _openEditor(),
+        onEdit: (reminder) => _openEditor(reminder: reminder),
+        onDelete: (reminder) {
+          setState(() {
+            _reminders.removeWhere((item) => item.id == reminder.id);
+          });
+        },
+        onComplete: _complete,
+      ),
+      HistoryPage(reminders: _reminders),
+      const SettingsPage(),
+    ];
+
     return Scaffold(
       appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
+        title: const Text(
+          'EasyReminders',
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
+        backgroundColor: Colors.transparent,
+        actions: [
+          IconButton(
+            tooltip: 'Add reminder',
+            onPressed: () => _openEditor(),
+            icon: const Icon(Icons.add_circle_outline),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
+      body: Row(
+        children: [
+          if (isWide)
+            NavigationRail(
+              selectedIndex: _selectedIndex,
+              labelType: NavigationRailLabelType.all,
+              onDestinationSelected: (index) {
+                setState(() => _selectedIndex = index);
+              },
+              destinations: const [
+                NavigationRailDestination(
+                  icon: Icon(Icons.dashboard_outlined),
+                  selectedIcon: Icon(Icons.dashboard),
+                  label: Text('Dashboard'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.history),
+                  label: Text('History'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.settings_outlined),
+                  selectedIcon: Icon(Icons.settings),
+                  label: Text('Settings'),
+                ),
+              ],
+            ),
+          Expanded(child: pages[_selectedIndex]),
+        ],
       ),
+      bottomNavigationBar: isWide
+          ? null
+          : NavigationBar(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (index) {
+                setState(() => _selectedIndex = index);
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.dashboard_outlined),
+                  selectedIcon: Icon(Icons.dashboard),
+                  label: 'Dashboard',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.history),
+                  label: 'History',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.settings_outlined),
+                  selectedIcon: Icon(Icons.settings),
+                  label: 'Settings',
+                ),
+              ],
+            ),
+      floatingActionButton: isWide
+          ? FloatingActionButton.extended(
+              onPressed: () => _openEditor(),
+              icon: const Icon(Icons.add),
+              label: const Text('New reminder'),
+            )
+          : null,
     );
   }
 }

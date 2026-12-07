@@ -1,0 +1,545 @@
+import 'package:flutter/material.dart';
+
+import 'models/reminder.dart';
+
+class DashboardPage extends StatelessWidget {
+  const DashboardPage({
+    super.key,
+    required this.reminders,
+    required this.onCreate,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onComplete,
+  });
+
+  final List<Reminder> reminders;
+  final VoidCallback onCreate;
+  final ValueChanged<Reminder> onEdit;
+  final ValueChanged<Reminder> onDelete;
+  final ValueChanged<Reminder> onComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final overdue = reminders.where((reminder) {
+      final next = reminder.nextScheduledAt ?? reminder.scheduledAt;
+      return next.isBefore(now);
+    }).length;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+      children: [
+        Text(
+          'Good morning',
+          style: Theme.of(context).textTheme.headlineMedium
+              ?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '$overdue overdue · ${reminders.length} active',
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 20),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cardWidth = constraints.maxWidth >= 720
+                ? (constraints.maxWidth - 12) / 2
+                : constraints.maxWidth;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                SizedBox(
+                  width: cardWidth,
+                  child: _SummaryCard(
+                    icon: Icons.schedule,
+                    title: 'Upcoming',
+                    value: '${reminders.length}',
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                  ),
+                ),
+                SizedBox(
+                  width: cardWidth,
+                  child: _SummaryCard(
+                    icon: Icons.history,
+                    title: 'Overdue',
+                    value: '$overdue',
+                    color: const Color(0xFFFFE8E6),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 28),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Your reminders',
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            TextButton.icon(
+              onPressed: onCreate,
+              icon: const Icon(Icons.add),
+              label: const Text('Add'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (reminders.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: Text('No reminders yet')),
+            ),
+          )
+        else
+          ...reminders.map(
+            (reminder) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ReminderCard(
+                reminder: reminder,
+                onEdit: () => onEdit(reminder),
+                onDelete: () => onDelete(reminder),
+                onComplete: () => onComplete(reminder),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: color,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            Icon(icon),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.labelLarge),
+                Text(
+                  value,
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ReminderCard extends StatelessWidget {
+  const ReminderCard({
+    super.key,
+    required this.reminder,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onComplete,
+  });
+
+  final Reminder reminder;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback onComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    final next = reminder.nextScheduledAt ?? reminder.scheduledAt;
+    final overdue = next.isBefore(DateTime.now());
+    final colors = Theme.of(context).colorScheme;
+
+    return Card(
+      color: colors.surface,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onEdit,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: overdue
+                      ? const Color(0xFFFFE8E6)
+                      : colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  reminder.type == ReminderType.location
+                      ? Icons.location_on_outlined
+                      : Icons.notifications_outlined,
+                  color: overdue ? const Color(0xFFB42318) : colors.primary,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      reminder.title,
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      reminder.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        Chip(
+                          label: Text(reminder.type.label),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        if (reminder.recurrenceInterval != null)
+                          Chip(
+                            avatar: const Icon(Icons.repeat, size: 16),
+                            label: Text(
+                              '${reminder.recurrenceInterval!.inHours}h',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                onSelected: (value) {
+                  if (value == 'edit') onEdit();
+                  if (value == 'delete') onDelete();
+                  if (value == 'complete') onComplete();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'complete',
+                    child: Text('Mark complete'),
+                  ),
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class HistoryPage extends StatelessWidget {
+  const HistoryPage({super.key, required this.reminders});
+
+  final List<Reminder> reminders;
+
+  @override
+  Widget build(BuildContext context) {
+    final completions =
+        reminders
+            .expand(
+              (reminder) => reminder.completions.map(
+                (completion) => (reminder: reminder, completion: completion),
+              ),
+            )
+            .toList()
+          ..sort(
+            (a, b) =>
+                b.completion.completedAt.compareTo(a.completion.completedAt),
+          );
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      children: [
+        Text(
+          'Completion history',
+          style: Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 16),
+        if (completions.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(
+                child: Text('Completed reminders will appear here'),
+              ),
+            ),
+          )
+        else
+          ...completions.map(
+            (item) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.check)),
+                title: Text(item.reminder.title),
+                subtitle: Text(
+                  'Completed ${item.completion.completedAt.toLocal()}',
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      children: [
+        Text(
+          'Settings',
+          style: Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 16),
+        const Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(Icons.cloud_outlined),
+                title: Text('Firebase'),
+                subtitle: Text(
+                  'Authentication and synchronization not configured',
+                ),
+              ),
+              Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.notifications_outlined),
+                title: Text('Notifications'),
+                subtitle: Text('Configure Android notification permissions'),
+              ),
+              Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.location_on_outlined),
+                title: Text('Location'),
+                subtitle: Text('Configure Android geofencing permissions'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class ReminderEditorSheet extends StatefulWidget {
+  const ReminderEditorSheet({super.key, required this.onSave, this.reminder});
+
+  final Reminder? reminder;
+  final ValueChanged<Reminder> onSave;
+
+  @override
+  State<ReminderEditorSheet> createState() => _ReminderEditorSheetState();
+}
+
+class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
+  final _titleController = TextEditingController();
+  final _descriptionController = TextEditingController();
+  late ReminderType _type;
+  late DateTime _scheduledAt;
+  int _recurrenceHours = 24;
+
+  @override
+  void initState() {
+    super.initState();
+    final reminder = widget.reminder;
+    _titleController.text = reminder?.title ?? '';
+    _descriptionController.text = reminder?.description ?? '';
+    _type = reminder?.type ?? ReminderType.fixed;
+    _scheduledAt =
+        reminder?.nextScheduledAt ??
+        reminder?.scheduledAt ??
+        DateTime.now().add(const Duration(hours: 1));
+    _recurrenceHours = reminder?.recurrenceInterval?.inHours ?? 24;
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDateTime() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _scheduledAt,
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+    );
+    if (!mounted || date == null) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_scheduledAt),
+    );
+    if (!mounted || time == null) return;
+    setState(() {
+      _scheduledAt = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
+    });
+  }
+
+  void _save() {
+    final title = _titleController.text.trim();
+    if (title.isEmpty) return;
+    final existing = widget.reminder;
+    final recurrence = _type == ReminderType.fixed
+        ? null
+        : Duration(hours: _recurrenceHours);
+    widget.onSave(
+      Reminder(
+        id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+        title: title,
+        description: _descriptionController.text.trim(),
+        type: _type,
+        scheduledAt: _scheduledAt,
+        recurrenceInterval: recurrence,
+        nextScheduledAt: _scheduledAt,
+        isActive: existing?.isActive ?? true,
+        lastCompletedAt: existing?.lastCompletedAt,
+        completions: existing?.completions,
+      ),
+    );
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 8, 20, bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.reminder == null ? 'New reminder' : 'Edit reminder',
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _titleController,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Title',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _descriptionController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Description',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<ReminderType>(
+              initialValue: _type,
+              decoration: const InputDecoration(
+                labelText: 'Reminder type',
+                border: OutlineInputBorder(),
+              ),
+              items: ReminderType.values
+                  .map(
+                    (type) =>
+                        DropdownMenuItem(value: type, child: Text(type.label)),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value != null) setState(() => _type = value);
+              },
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _pickDateTime,
+              icon: const Icon(Icons.calendar_month),
+              label: Text(
+                '${_scheduledAt.month}/${_scheduledAt.day}/${_scheduledAt.year} '
+                '${TimeOfDay.fromDateTime(_scheduledAt).format(context)}',
+              ),
+            ),
+            if (_type != ReminderType.fixed) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                initialValue: _recurrenceHours,
+                decoration: const InputDecoration(
+                  labelText: 'Repeat every',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('1 hour')),
+                  DropdownMenuItem(value: 2, child: Text('2 hours')),
+                  DropdownMenuItem(value: 12, child: Text('12 hours')),
+                  DropdownMenuItem(value: 24, child: Text('24 hours')),
+                  DropdownMenuItem(value: 168, child: Text('1 week')),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _recurrenceHours = value);
+                  }
+                },
+              ),
+            ],
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _save,
+                child: const Text('Save reminder'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
