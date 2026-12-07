@@ -403,14 +403,14 @@ class SettingsPage extends StatelessWidget {
             children: [
               ListTile(
                 leading: const Icon(Icons.cloud_outlined),
-                title: const Text('Firebase account'),
+                title: const Text('EasyReminders account'),
                 subtitle: Text(
                   firebaseStatus.isConfigured
                       ? accountEmail == null
-                            ? 'Sign in to synchronize reminders'
+                            ? 'Sign in to sync reminders'
                             : 'Signed in as $accountEmail'
                       : firebaseStatus.error ??
-                            'Authentication and synchronization not configured',
+                            'Firebase is down.',
                 ),
                 trailing: FilledButton(
                   onPressed: accountEmail == null ? onOpenAccount : onSignOut,
