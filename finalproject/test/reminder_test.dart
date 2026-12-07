@@ -126,4 +126,21 @@ void main() {
     expect(restored.single.missedRetryInterval, const Duration(minutes: 30));
     expect(restored.single.missedRetryDuration, const Duration(hours: 4));
   });
+
+  test('reminder JSON restores numeric location fields', () {
+    final reminder = Reminder.fromJson({
+      'id': 'location',
+      'title': 'Visit library',
+      'description': '',
+      'type': 'location',
+      'scheduledAt': DateTime(2026, 12, 7).toIso8601String(),
+      'latitude': 34,
+      'longitude': -118.25,
+      'triggerRadiusMeters': 250,
+    });
+
+    expect(reminder.latitude, 34.0);
+    expect(reminder.longitude, -118.25);
+    expect(reminder.triggerRadiusMeters, 250.0);
+  });
 }

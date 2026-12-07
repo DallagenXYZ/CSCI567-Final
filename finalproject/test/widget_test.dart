@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:finalproject/models/completion_history_entry.dart';
+import 'package:finalproject/models/reminder.dart';
 import 'package:finalproject/main.dart';
 import 'package:finalproject/reminder_pages.dart';
 
@@ -45,6 +46,50 @@ void main() {
 
     expect(find.text('Retry interval'), findsOneWidget);
     expect(find.text('Stop retrying after'), findsOneWidget);
+  });
+
+  testWidgets('Location reminder editor validates and saves geofence data', (
+    WidgetTester tester,
+  ) async {
+    final savedReminders = <Reminder>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ReminderEditorSheet(onSave: savedReminders.add)),
+      ),
+    );
+
+    await tester.tap(find.text('Fixed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Location').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(TextField).at(0));
+    await tester.enterText(find.byType(TextField).at(0), 'Visit campus');
+    await tester.ensureVisible(find.text('Save reminder'));
+    await tester.tap(find.text('Save reminder'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Enter valid coordinates and a radius from 100 to 10,000 meters.',
+      ),
+      findsOneWidget,
+    );
+    expect(savedReminders, isEmpty);
+
+    await tester.ensureVisible(find.byType(TextField).at(2));
+    await tester.enterText(find.byType(TextField).at(2), '34.0522');
+    await tester.enterText(find.byType(TextField).at(3), '-118.2437');
+    await tester.enterText(find.byType(TextField).at(4), '250');
+    await tester.ensureVisible(find.text('Save reminder'));
+    await tester.tap(find.text('Save reminder'));
+    await tester.pumpAndSettle();
+
+    expect(savedReminders, hasLength(1));
+    final saved = savedReminders.single;
+    expect(saved.type, ReminderType.location);
+    expect(saved.latitude, 34.0522);
+    expect(saved.longitude, -118.2437);
+    expect(saved.triggerRadiusMeters, 250);
   });
 
   testWidgets('History page displays synchronized completion entries', (

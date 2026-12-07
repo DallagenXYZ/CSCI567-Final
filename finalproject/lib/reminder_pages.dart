@@ -340,6 +340,10 @@ class SettingsPage extends StatelessWidget {
     required this.notificationsEnabled,
     required this.exactAlarmsEnabled,
     required this.onRequestNotificationPermissions,
+    required this.locationSupported,
+    required this.locationPermissionGranted,
+    required this.locationError,
+    required this.onRequestLocationPermissions,
   });
 
   final FirebaseStatus firebaseStatus;
@@ -350,6 +354,10 @@ class SettingsPage extends StatelessWidget {
   final bool notificationsEnabled;
   final bool exactAlarmsEnabled;
   final VoidCallback onRequestNotificationPermissions;
+  final bool locationSupported;
+  final bool locationPermissionGranted;
+  final String? locationError;
+  final VoidCallback onRequestLocationPermissions;
 
   @override
   Widget build(BuildContext context) {
@@ -392,7 +400,7 @@ class SettingsPage extends StatelessWidget {
                       ? 'Permission is required to deliver reminder alerts'
                       : exactAlarmsEnabled
                       ? 'Alerts can be scheduled at the requested time'
-                      : 'Alerts are enabled; Android may deliver them a little later',
+                      : 'Alerts are enabled',
                 ),
                 trailing:
                     notificationsSupported &&
@@ -406,10 +414,23 @@ class SettingsPage extends StatelessWidget {
                     : null,
               ),
               const Divider(height: 1),
-              const ListTile(
-                leading: Icon(Icons.location_on_outlined),
-                title: Text('Location'),
-                subtitle: Text('Configure Android geofencing permissions'),
+              ListTile(
+                leading: const Icon(Icons.location_on_outlined),
+                title: const Text('Location reminders'),
+                subtitle: Text(
+                  !locationSupported
+                      ? 'Native geofencing is available in the Android app'
+                      : locationError ??
+                            (locationPermissionGranted
+                                ? 'Background geofencing is enabled'
+                                : 'Allow location access to activate saved geofences'),
+                ),
+                trailing: locationSupported && !locationPermissionGranted
+                    ? OutlinedButton(
+                        onPressed: onRequestLocationPermissions,
+                        child: const Text('Enable'),
+                      )
+                    : null,
               ),
             ],
           ),
@@ -612,12 +633,16 @@ class ReminderEditorSheet extends StatefulWidget {
 class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
+  final _latitudeController = TextEditingController();
+  final _longitudeController = TextEditingController();
+  final _radiusController = TextEditingController();
   late ReminderType _type;
   late DateTime _scheduledAt;
   int _recurrenceHours = 24;
   bool _missedRetriesEnabled = false;
   int _missedRetryIntervalMinutes = 15;
   int _missedRetryDurationHours = 2;
+  String? _locationError;
 
   @override
   void initState() {
@@ -625,6 +650,9 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
     final reminder = widget.reminder;
     _titleController.text = reminder?.title ?? '';
     _descriptionController.text = reminder?.description ?? '';
+    _latitudeController.text = reminder?.latitude?.toString() ?? '';
+    _longitudeController.text = reminder?.longitude?.toString() ?? '';
+    _radiusController.text = reminder?.triggerRadiusMeters?.toString() ?? '250';
     _type = reminder?.type ?? ReminderType.fixed;
     _scheduledAt =
         reminder?.nextScheduledAt ??
@@ -644,6 +672,9 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
+    _latitudeController.dispose();
+    _longitudeController.dispose();
+    _radiusController.dispose();
     super.dispose();
   }
 
@@ -675,6 +706,30 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
     final title = _titleController.text.trim();
     if (title.isEmpty) return;
     final existing = widget.reminder;
+    double? latitude;
+    double? longitude;
+    double? radius;
+    if (_type == ReminderType.location) {
+      latitude = double.tryParse(_latitudeController.text.trim());
+      longitude = double.tryParse(_longitudeController.text.trim());
+      radius = double.tryParse(_radiusController.text.trim());
+      if (latitude == null ||
+          longitude == null ||
+          radius == null ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180 ||
+          radius < 100 ||
+          radius > 10000) {
+        setState(() {
+          _locationError =
+              'Enter valid coordinates and a radius from 100 to 10,000 meters.';
+        });
+        return;
+      }
+    }
+    setState(() => _locationError = null);
     final recurrence = _type == ReminderType.fixed
         ? null
         : Duration(hours: _recurrenceHours);
@@ -692,6 +747,9 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
         missedRetryDuration: _missedRetriesEnabled
             ? Duration(hours: _missedRetryDurationHours)
             : null,
+        latitude: latitude,
+        longitude: longitude,
+        triggerRadiusMeters: radius,
         nextScheduledAt: _scheduledAt,
         isActive: existing?.isActive ?? true,
         lastCompletedAt: existing?.lastCompletedAt,
@@ -760,6 +818,65 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
                 '${TimeOfDay.fromDateTime(_scheduledAt).format(context)}',
               ),
             ),
+            if (_type == ReminderType.location) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'You will get a notification when you enter this area.',
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _latitudeController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Latitude',
+                        hintText: 'e.g. 34.0522',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _longitudeController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Longitude',
+                        hintText: 'e.g. -118.2437',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _radiusController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Trigger radius (meters)',
+                  helperText: 'Choose between 100 and 10,000 meters',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (_locationError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _locationError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
             if (_type != ReminderType.fixed) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<int>(
