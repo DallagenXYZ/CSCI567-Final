@@ -106,7 +106,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
           (reminders) async {
             if (!mounted) return;
             setState(() => _reminders = reminders);
-            ReminderNotificationService.instance.syncReminders(reminders);
+            await ReminderNotificationService.instance.syncReminders(reminders);
             await _syncLocationGeofences(reminders);
           },
           onError: (Object error, StackTrace stackTrace) {
