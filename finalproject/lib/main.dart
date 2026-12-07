@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'models/completion_history_entry.dart';
 import 'models/reminder.dart';
 import 'reminder_pages.dart';
 import 'services/reminder_repository.dart';
@@ -54,7 +55,13 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
   late List<Reminder> _reminders;
   ReminderRepository? _repository;
   User? _firebaseUser;
+  StreamSubscription<User?>? _firebaseAuthSubscription;
   StreamSubscription<List<Reminder>>? _firebaseReminderSubscription;
+  StreamSubscription<List<CompletionHistoryEntry>>?
+  _firebaseHistorySubscription;
+  List<CompletionHistoryEntry> _cloudHistory = [];
+  bool _isCloudHistoryLoading = false;
+  String? _cloudHistoryError;
 
   @override
   void initState() {
@@ -62,42 +69,90 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
     _reminders = [];
     _loadReminders();
     if (FirebaseService.status.isConfigured) {
-      FirebaseService.authChanges().listen((user) {
-        if (!mounted) return;
-        setState(() => _firebaseUser = user);
-        _firebaseReminderSubscription?.cancel();
-        _firebaseReminderSubscription = null;
-        if (user != null) {
-          _firebaseReminderSubscription =
-              FirebaseService.watchReminders(user.uid).listen((reminders) {
-                if (!mounted) return;
-                setState(() => _reminders = reminders);
-                ReminderNotificationService.instance.syncReminders(reminders);
-              });
-        }
-      });
+      _firebaseAuthSubscription = FirebaseService.authChanges().listen(
+        _handleAuthChange,
+        onError: (Object error, StackTrace stackTrace) {
+          if (!mounted) return;
+          setState(() => _cloudHistoryError = error.toString());
+        },
+      );
     }
+  }
+
+  void _handleAuthChange(User? user) {
+    if (!mounted) return;
+    _firebaseReminderSubscription?.cancel();
+    _firebaseHistorySubscription?.cancel();
+    setState(() {
+      _firebaseUser = user;
+      _cloudHistory = [];
+      _isCloudHistoryLoading = user != null;
+      _cloudHistoryError = null;
+      if (user == null && _repository != null) {
+        _reminders = _repository!.load();
+      }
+    });
+
+    if (user == null) {
+      ReminderNotificationService.instance.syncReminders(_reminders);
+      return;
+    }
+
+    _firebaseReminderSubscription = FirebaseService.watchReminders(user.uid)
+        .listen(
+          (reminders) {
+            if (!mounted) return;
+            setState(() => _reminders = reminders);
+            ReminderNotificationService.instance.syncReminders(reminders);
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!mounted) return;
+            setState(() => _cloudHistoryError = error.toString());
+          },
+        );
+    _firebaseHistorySubscription =
+        FirebaseService.watchCompletionHistory(user.uid).listen(
+          (history) {
+            if (!mounted) return;
+            setState(() {
+              _cloudHistory = history;
+              _isCloudHistoryLoading = false;
+              _cloudHistoryError = null;
+            });
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!mounted) return;
+            setState(() {
+              _isCloudHistoryLoading = false;
+              _cloudHistoryError = error.toString();
+            });
+          },
+        );
   }
 
   @override
   void dispose() {
+    _firebaseAuthSubscription?.cancel();
     _firebaseReminderSubscription?.cancel();
+    _firebaseHistorySubscription?.cancel();
     super.dispose();
   }
 
   Future<void> _loadReminders() async {
     final repository = await ReminderRepository.create();
     var stored = repository.load();
-    if (stored.isEmpty) {
+    if (stored.isEmpty && FirebaseService.currentUser == null) {
       stored = _createStarterReminders();
       await repository.save(stored);
     }
     if (!mounted) return;
     setState(() {
       _repository = repository;
-      _reminders = stored;
+      if (_firebaseUser == null && FirebaseService.currentUser == null) {
+        _reminders = stored;
+      }
     });
-    await ReminderNotificationService.instance.syncReminders(stored);
+    await ReminderNotificationService.instance.syncReminders(_reminders);
   }
 
   List<Reminder> _createStarterReminders() {
@@ -236,7 +291,11 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
         },
         onComplete: _complete,
       ),
-      HistoryPage(reminders: _reminders),
+      HistoryPage(
+        entries: _firebaseUser == null ? _localHistory() : _cloudHistory,
+        isLoading: _firebaseUser != null && _isCloudHistoryLoading,
+        error: _cloudHistoryError,
+      ),
       SettingsPage(
         firebaseStatus: FirebaseService.status,
         accountEmail: _firebaseUser?.email,
@@ -333,5 +392,24 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
             )
           : null,
     );
+  }
+
+  List<CompletionHistoryEntry> _localHistory() {
+    final entries =
+        _reminders
+            .expand(
+              (reminder) => reminder.completions.map(
+                (completion) => CompletionHistoryEntry(
+                  id: '${reminder.id}_${completion.completedAt.microsecondsSinceEpoch}',
+                  reminderId: reminder.id,
+                  reminderTitle: reminder.title,
+                  completedAt: completion.completedAt,
+                  scheduledAt: completion.scheduledAt,
+                ),
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.completedAt.compareTo(a.completedAt));
+    return entries;
   }
 }

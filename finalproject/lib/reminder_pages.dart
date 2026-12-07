@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'models/completion_history_entry.dart';
 import 'models/reminder.dart';
 import 'services/firebase_service.dart';
 
@@ -264,25 +265,19 @@ class ReminderCard extends StatelessWidget {
 }
 
 class HistoryPage extends StatelessWidget {
-  const HistoryPage({super.key, required this.reminders});
+  const HistoryPage({
+    super.key,
+    required this.entries,
+    this.isLoading = false,
+    this.error,
+  });
 
-  final List<Reminder> reminders;
+  final List<CompletionHistoryEntry> entries;
+  final bool isLoading;
+  final String? error;
 
   @override
   Widget build(BuildContext context) {
-    final completions =
-        reminders
-            .expand(
-              (reminder) => reminder.completions.map(
-                (completion) => (reminder: reminder, completion: completion),
-              ),
-            )
-            .toList()
-          ..sort(
-            (a, b) =>
-                b.completion.completedAt.compareTo(a.completion.completedAt),
-          );
-
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
@@ -292,7 +287,24 @@ class HistoryPage extends StatelessWidget {
               ?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 16),
-        if (completions.isEmpty)
+        if (error != null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                'Could not load completion history: $error',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          )
+        else if (isLoading)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          )
+        else if (entries.isEmpty)
           const Card(
             child: Padding(
               padding: EdgeInsets.all(32),
@@ -302,15 +314,13 @@ class HistoryPage extends StatelessWidget {
             ),
           )
         else
-          ...completions.map(
-            (item) => Card(
+          ...entries.map(
+            (entry) => Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: const CircleAvatar(child: Icon(Icons.check)),
-                title: Text(item.reminder.title),
-                subtitle: Text(
-                  'Completed ${item.completion.completedAt.toLocal()}',
-                ),
+                title: Text(entry.reminderTitle),
+                subtitle: Text('Completed ${entry.completedAt.toLocal()}'),
               ),
             ),
           ),
