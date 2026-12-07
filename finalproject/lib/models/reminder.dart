@@ -25,6 +25,18 @@ class ReminderCompletion {
 
   final DateTime completedAt;
   final DateTime scheduledAt;
+
+  Map<String, Object?> toJson() => {
+    'completedAt': completedAt.toIso8601String(),
+    'scheduledAt': scheduledAt.toIso8601String(),
+  };
+
+  factory ReminderCompletion.fromJson(Map<String, Object?> json) {
+    return ReminderCompletion(
+      completedAt: DateTime.parse(json['completedAt']! as String),
+      scheduledAt: DateTime.parse(json['scheduledAt']! as String),
+    );
+  }
 }
 
 class Reminder {
@@ -61,6 +73,69 @@ class Reminder {
   final double? longitude;
   final double? triggerRadiusMeters;
   final List<ReminderCompletion> completions;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'description': description,
+    'type': type.name,
+    'scheduledAt': scheduledAt.toIso8601String(),
+    'recurrenceIntervalHours': recurrenceInterval?.inHours,
+    'allowedWindowStart': allowedWindowStart == null
+        ? null
+        : '${allowedWindowStart!.hour}:${allowedWindowStart!.minute}',
+    'allowedWindowEnd': allowedWindowEnd == null
+        ? null
+        : '${allowedWindowEnd!.hour}:${allowedWindowEnd!.minute}',
+    'lastCompletedAt': lastCompletedAt?.toIso8601String(),
+    'nextScheduledAt': nextScheduledAt?.toIso8601String(),
+    'isActive': isActive,
+    'latitude': latitude,
+    'longitude': longitude,
+    'triggerRadiusMeters': triggerRadiusMeters,
+    'completions': completions
+        .map((completion) => completion.toJson())
+        .toList(),
+  };
+
+  factory Reminder.fromJson(Map<String, Object?> json) {
+    TimeOfDay? parseTime(Object? value) {
+      if (value is! String) return null;
+      final parts = value.split(':');
+      if (parts.length != 2) return null;
+      return TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
+    }
+
+    final intervalHours = json['recurrenceIntervalHours'] as int?;
+    return Reminder(
+      id: json['id']! as String,
+      title: json['title']! as String,
+      description: json['description']! as String,
+      type: ReminderType.values.byName(json['type']! as String),
+      scheduledAt: DateTime.parse(json['scheduledAt']! as String),
+      recurrenceInterval: intervalHours == null
+          ? null
+          : Duration(hours: intervalHours),
+      allowedWindowStart: parseTime(json['allowedWindowStart']),
+      allowedWindowEnd: parseTime(json['allowedWindowEnd']),
+      lastCompletedAt: json['lastCompletedAt'] == null
+          ? null
+          : DateTime.parse(json['lastCompletedAt']! as String),
+      nextScheduledAt: json['nextScheduledAt'] == null
+          ? null
+          : DateTime.parse(json['nextScheduledAt']! as String),
+      isActive: json['isActive'] as bool? ?? true,
+      latitude: json['latitude'] as double?,
+      longitude: json['longitude'] as double?,
+      triggerRadiusMeters: json['triggerRadiusMeters'] as double?,
+      completions: (json['completions'] as List<Object?>? ?? [])
+          .map(
+            (value) =>
+                ReminderCompletion.fromJson(value! as Map<String, Object?>),
+          )
+          .toList(),
+    );
+  }
 
   Reminder copyWith({
     String? title,
