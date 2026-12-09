@@ -24,6 +24,33 @@ void main() {
     expect(find.textContaining('Due '), findsWidgets);
   });
 
+  testWidgets('Reminder card has a mark-complete button', (
+    WidgetTester tester,
+  ) async {
+    var completed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReminderCard(
+            reminder: Reminder(
+              id: 'walk',
+              title: 'Morning walk',
+              description: 'Take a walk',
+              type: ReminderType.fixed,
+              scheduledAt: DateTime.now().add(const Duration(hours: 1)),
+            ),
+            onEdit: () {},
+            onDelete: () {},
+            onComplete: () => completed = true,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Mark complete'));
+    expect(completed, isTrue);
+  });
+
   testWidgets('New reminder sheet opens', (WidgetTester tester) async {
     await tester.pumpWidget(const EasyRemindersApp());
 

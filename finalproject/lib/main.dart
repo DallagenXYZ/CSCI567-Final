@@ -64,11 +64,16 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
   List<CompletionHistoryEntry> _cloudHistory = [];
   bool _isCloudHistoryLoading = false;
   String? _cloudHistoryError;
+  final Set<String> _pendingNotificationCompletions = {};
+  bool _hasLoadedReminders = false;
 
   @override
   void initState() {
     super.initState();
     _reminders = [];
+    ReminderNotificationService.instance.setOnCompleteReminder(
+      _handleNotificationCompletion,
+    );
     _loadReminders();
     if (FirebaseService.status.isConfigured) {
       _firebaseAuthSubscription = FirebaseService.authChanges().listen(
@@ -81,7 +86,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
     }
   }
 
-  void _handleAuthChange(User? user) {
+  Future<void> _handleAuthChange(User? user) async {
     if (!mounted) return;
     _firebaseReminderSubscription?.cancel();
     _firebaseHistorySubscription?.cancel();
@@ -96,8 +101,10 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
     });
 
     if (user == null) {
-      ReminderNotificationService.instance.syncReminders(_reminders);
-      _syncLocationGeofences(_reminders);
+      _hasLoadedReminders = true;
+      await ReminderNotificationService.instance.syncReminders(_reminders);
+      await _syncLocationGeofences(_reminders);
+      await _processPendingNotificationCompletions();
       return;
     }
 
@@ -108,6 +115,8 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
             setState(() => _reminders = reminders);
             await ReminderNotificationService.instance.syncReminders(reminders);
             await _syncLocationGeofences(reminders);
+            _hasLoadedReminders = true;
+            await _processPendingNotificationCompletions();
           },
           onError: (Object error, StackTrace stackTrace) {
             if (!mounted) return;
@@ -139,6 +148,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
     _firebaseAuthSubscription?.cancel();
     _firebaseReminderSubscription?.cancel();
     _firebaseHistorySubscription?.cancel();
+    ReminderNotificationService.instance.setOnCompleteReminder(null);
     super.dispose();
   }
 
@@ -154,10 +164,33 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
       _repository = repository;
       if (_firebaseUser == null && FirebaseService.currentUser == null) {
         _reminders = stored;
+        _hasLoadedReminders = true;
       }
     });
     await ReminderNotificationService.instance.syncReminders(_reminders);
     await _syncLocationGeofences(_reminders);
+    await _processPendingNotificationCompletions();
+  }
+
+  Future<void> _handleNotificationCompletion(String reminderId) async {
+    if (!_hasLoadedReminders) {
+      _pendingNotificationCompletions.add(reminderId);
+      return;
+    }
+    final index = _reminders.indexWhere(
+      (reminder) => reminder.id == reminderId,
+    );
+    if (index == -1) return;
+    await _complete(_reminders[index]);
+  }
+
+  Future<void> _processPendingNotificationCompletions() async {
+    if (!_hasLoadedReminders || _pendingNotificationCompletions.isEmpty) return;
+    final reminderIds = _pendingNotificationCompletions.toList();
+    _pendingNotificationCompletions.clear();
+    for (final reminderId in reminderIds) {
+      await _handleNotificationCompletion(reminderId);
+    }
   }
 
   Future<void> _syncLocationGeofences(Iterable<Reminder> reminders) async {
@@ -279,13 +312,14 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
     );
   }
 
-  void _complete(Reminder reminder) {
+  Future<void> _complete(Reminder reminder) async {
+    final index = _reminders.indexWhere((item) => item.id == reminder.id);
+    if (index == -1) return;
     final updated = ReminderScheduler.complete(reminder);
     setState(() {
-      final index = _reminders.indexWhere((item) => item.id == reminder.id);
       _reminders[index] = updated;
     });
-    _syncCompletion(updated);
+    await _syncCompletion(updated);
   }
 
   @override

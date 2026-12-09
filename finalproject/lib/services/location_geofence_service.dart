@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/reminder.dart';
+import 'reminder_notification_service.dart';
 
 @pragma('vm:entry-point')
 Future<void> handleGeofenceEvent(GeofenceCallbackParams params) async {
@@ -33,6 +34,13 @@ Future<void> handleGeofenceEvent(GeofenceCallbackParams params) async {
           channelDescription: 'Alerts when you enter a reminder location.',
           importance: Importance.high,
           priority: Priority.high,
+          actions: [
+            AndroidNotificationAction(
+              ReminderNotificationService.completeReminderActionId,
+              'Mark complete',
+              showsUserInterface: true,
+            ),
+          ],
         ),
       ),
       payload: geofence.id,
