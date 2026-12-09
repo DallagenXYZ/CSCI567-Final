@@ -256,6 +256,15 @@ class ReminderCard extends StatelessWidget {
                           ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.tonalIcon(
+                        onPressed: onComplete,
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Text('Mark complete'),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -266,10 +275,6 @@ class ReminderCard extends StatelessWidget {
                   if (value == 'complete') onComplete();
                 },
                 itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'complete',
-                    child: Text('Mark complete'),
-                  ),
                   PopupMenuItem(value: 'edit', child: Text('Edit')),
                   PopupMenuItem(value: 'delete', child: Text('Delete')),
                 ],
@@ -409,8 +414,7 @@ class SettingsPage extends StatelessWidget {
                       ? accountEmail == null
                             ? 'Sign in to sync reminders'
                             : 'Signed in as $accountEmail'
-                      : firebaseStatus.error ??
-                            'Firebase is down.',
+                      : firebaseStatus.error ?? 'Firebase is down.',
                 ),
                 trailing: FilledButton(
                   onPressed: accountEmail == null ? onOpenAccount : onSignOut,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -15,12 +17,15 @@ class ReminderNotificationService {
 
   static const _channelId = 'easy_reminders';
   static const _channelName = 'Reminder alerts';
+  static const completeReminderActionId = 'complete_reminder';
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
   bool _initialized = false;
   bool _notificationsEnabled = false;
   bool _exactAlarmsEnabled = false;
+  Future<void> Function(String reminderId)? _onCompleteReminder;
+  NotificationResponse? _pendingNotificationResponse;
 
   bool get isSupported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -53,9 +58,39 @@ class ReminderNotificationService {
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       ),
+      onDidReceiveNotificationResponse: _handleNotificationResponse,
     );
     _initialized = true;
     await refreshPermissionStatus();
+    final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+    if (launchDetails?.didNotificationLaunchApp ?? false) {
+      final response = launchDetails?.notificationResponse;
+      if (response != null) _handleNotificationResponse(response);
+    }
+  }
+
+  void setOnCompleteReminder(
+    Future<void> Function(String reminderId)? handler,
+  ) {
+    _onCompleteReminder = handler;
+    if (handler == null) return;
+    final pendingResponse = _pendingNotificationResponse;
+    if (pendingResponse == null) return;
+    _pendingNotificationResponse = null;
+    _handleNotificationResponse(pendingResponse);
+  }
+
+  void _handleNotificationResponse(NotificationResponse response) {
+    if (response.actionId != completeReminderActionId ||
+        response.payload == null) {
+      return;
+    }
+    final handler = _onCompleteReminder;
+    if (handler == null) {
+      _pendingNotificationResponse = response;
+      return;
+    }
+    unawaited(handler(response.payload!));
   }
 
   Future<void> refreshPermissionStatus() async {
@@ -145,6 +180,13 @@ class ReminderNotificationService {
             channelDescription: 'Scheduled alerts for your reminders.',
             importance: Importance.high,
             priority: Priority.high,
+            actions: [
+              AndroidNotificationAction(
+                completeReminderActionId,
+                'Mark complete',
+                showsUserInterface: true,
+              ),
+            ],
           ),
         ),
         androidScheduleMode: _exactAlarmsEnabled
