@@ -21,6 +21,7 @@ void main() {
     expect(find.text('EasyReminders'), findsOneWidget);
     expect(find.text('Good morning'), findsOneWidget);
     expect(find.text('Morning walk'), findsOneWidget);
+    expect(find.textContaining('Due '), findsWidgets);
   });
 
   testWidgets('New reminder sheet opens', (WidgetTester tester) async {
@@ -48,6 +49,33 @@ void main() {
     expect(find.text('Stop retrying after'), findsOneWidget);
   });
 
+  testWidgets('Reminder editor saves an allowed notification window', (
+    WidgetTester tester,
+  ) async {
+    final savedReminders = <Reminder>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ReminderEditorSheet(onSave: savedReminders.add)),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextField).first, 'Study');
+    await tester.tap(find.text('Limit alerts to a time window'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('From '), findsOneWidget);
+    expect(find.textContaining('Until '), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Save reminder'));
+    await tester.tap(find.text('Save reminder'));
+    await tester.pumpAndSettle();
+
+    expect(savedReminders, hasLength(1));
+    expect(savedReminders.single.allowedWindowStart?.hour, 7);
+    expect(savedReminders.single.allowedWindowStart?.minute, 0);
+    expect(savedReminders.single.allowedWindowEnd?.hour, 22);
+    expect(savedReminders.single.allowedWindowEnd?.minute, 0);
+  });
+
   testWidgets('Location reminder editor validates and saves geofence data', (
     WidgetTester tester,
   ) async {
@@ -68,6 +96,9 @@ void main() {
     await tester.tap(find.text('Save reminder'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Limit alerts to a time window'), findsNothing);
+    expect(find.text('Repeat every'), findsNothing);
+    expect(find.text('Repeat alerts if missed'), findsNothing);
     expect(
       find.text(
         'Enter valid coordinates and a radius from 100 to 10,000 meters.',

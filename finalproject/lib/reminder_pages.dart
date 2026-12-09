@@ -23,9 +23,16 @@ class DashboardPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final overdue = reminders.where((reminder) {
+    final activeReminders = reminders.where((reminder) => reminder.isActive);
+    final overdue = activeReminders.where((reminder) {
+      if (reminder.type == ReminderType.location) return false;
       final next = reminder.nextScheduledAt ?? reminder.scheduledAt;
       return next.isBefore(now);
+    }).length;
+    final upcoming = activeReminders.where((reminder) {
+      if (reminder.type == ReminderType.location) return false;
+      final next = reminder.nextScheduledAt ?? reminder.scheduledAt;
+      return !next.isBefore(now);
     }).length;
 
     return ListView(
@@ -38,7 +45,7 @@ class DashboardPage extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          '$overdue overdue · ${reminders.length} active',
+          '$overdue overdue · ${activeReminders.length} active',
           style: Theme.of(context).textTheme.bodyMedium
               ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
@@ -57,7 +64,7 @@ class DashboardPage extends StatelessWidget {
                   child: _SummaryCard(
                     icon: Icons.schedule,
                     title: 'Upcoming',
-                    value: '${reminders.length}',
+                    value: '$upcoming',
                     color: Theme.of(context).colorScheme.primaryContainer,
                   ),
                 ),
@@ -173,7 +180,8 @@ class ReminderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final next = reminder.nextScheduledAt ?? reminder.scheduledAt;
-    final overdue = next.isBefore(DateTime.now());
+    final overdue =
+        reminder.type != ReminderType.location && next.isBefore(DateTime.now());
     final colors = Theme.of(context).colorScheme;
 
     return Card(
@@ -219,6 +227,16 @@ class ReminderCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: colors.onSurfaceVariant),
                     ),
+                    const SizedBox(height: 6),
+                    Text(
+                      reminder.type == ReminderType.location
+                          ? 'Will send a reminder when you enter the saved area'
+                          : _nextReminderLabel(context, next),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
@@ -261,6 +279,16 @@ class ReminderCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _nextReminderLabel(BuildContext context, DateTime next) {
+    final time = TimeOfDay.fromDateTime(next).format(context);
+    final now = DateTime.now();
+    if (DateUtils.isSameDay(next, now)) return 'Due today at $time';
+    if (DateUtils.isSameDay(next, DateTime(now.year, now.month, now.day + 1))) {
+      return 'Due tomorrow at $time';
+    }
+    return 'Due ${next.month}/${next.day}/${next.year} at $time';
   }
 }
 
@@ -642,6 +670,10 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
   bool _missedRetriesEnabled = false;
   int _missedRetryIntervalMinutes = 15;
   int _missedRetryDurationHours = 2;
+  bool _allowedWindowEnabled = false;
+  TimeOfDay _allowedWindowStart = const TimeOfDay(hour: 7, minute: 0);
+  TimeOfDay _allowedWindowEnd = const TimeOfDay(hour: 22, minute: 0);
+  String? _windowError;
   String? _locationError;
 
   @override
@@ -666,6 +698,11 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
         reminder?.missedRetryInterval?.inMinutes ?? 15;
     _missedRetryDurationHours = (reminder?.missedRetryDuration?.inHours ?? 2)
         .clamp(1, 8);
+    _allowedWindowEnabled =
+        reminder?.allowedWindowStart != null &&
+        reminder?.allowedWindowEnd != null;
+    _allowedWindowStart = reminder?.allowedWindowStart ?? _allowedWindowStart;
+    _allowedWindowEnd = reminder?.allowedWindowEnd ?? _allowedWindowEnd;
   }
 
   @override
@@ -702,6 +739,22 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
     });
   }
 
+  Future<void> _pickAllowedWindowTime({required bool isStart}) async {
+    final selected = await showTimePicker(
+      context: context,
+      initialTime: isStart ? _allowedWindowStart : _allowedWindowEnd,
+    );
+    if (!mounted || selected == null) return;
+    setState(() {
+      if (isStart) {
+        _allowedWindowStart = selected;
+      } else {
+        _allowedWindowEnd = selected;
+      }
+      _windowError = null;
+    });
+  }
+
   void _save() {
     final title = _titleController.text.trim();
     if (title.isEmpty) return;
@@ -729,8 +782,18 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
         return;
       }
     }
+    if (_allowedWindowEnabled &&
+        _type != ReminderType.location &&
+        _allowedWindowStart == _allowedWindowEnd) {
+      setState(() {
+        _windowError = 'Choose different start and end times.';
+      });
+      return;
+    }
+    setState(() => _windowError = null);
     setState(() => _locationError = null);
-    final recurrence = _type == ReminderType.fixed
+    final recurrence =
+        _type == ReminderType.fixed || _type == ReminderType.location
         ? null
         : Duration(hours: _recurrenceHours);
     widget.onSave(
@@ -741,11 +804,21 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
         type: _type,
         scheduledAt: _scheduledAt,
         recurrenceInterval: recurrence,
-        missedRetryInterval: _missedRetriesEnabled
+        missedRetryInterval:
+            _missedRetriesEnabled && _type != ReminderType.location
             ? Duration(minutes: _missedRetryIntervalMinutes)
             : null,
-        missedRetryDuration: _missedRetriesEnabled
+        missedRetryDuration:
+            _missedRetriesEnabled && _type != ReminderType.location
             ? Duration(hours: _missedRetryDurationHours)
+            : null,
+        allowedWindowStart:
+            _allowedWindowEnabled && _type != ReminderType.location
+            ? _allowedWindowStart
+            : null,
+        allowedWindowEnd:
+            _allowedWindowEnabled && _type != ReminderType.location
+            ? _allowedWindowEnd
             : null,
         latitude: latitude,
         longitude: longitude,
@@ -810,14 +883,15 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
               },
             ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _pickDateTime,
-              icon: const Icon(Icons.calendar_month),
-              label: Text(
-                '${_scheduledAt.month}/${_scheduledAt.day}/${_scheduledAt.year} '
-                '${TimeOfDay.fromDateTime(_scheduledAt).format(context)}',
+            if (_type != ReminderType.location)
+              OutlinedButton.icon(
+                onPressed: _pickDateTime,
+                icon: const Icon(Icons.calendar_month),
+                label: Text(
+                  '${_scheduledAt.month}/${_scheduledAt.day}/${_scheduledAt.year} '
+                  '${TimeOfDay.fromDateTime(_scheduledAt).format(context)}',
+                ),
               ),
-            ),
             if (_type == ReminderType.location) ...[
               const SizedBox(height: 12),
               const Text(
@@ -877,7 +951,57 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
                 ),
               ],
             ],
-            if (_type != ReminderType.fixed) ...[
+            if (_type != ReminderType.location) ...[
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Limit reminders to a time window'),
+                subtitle: const Text(
+                  'Move reminders outside this window to the next available time.',
+                ),
+                value: _allowedWindowEnabled,
+                onChanged: (value) {
+                  setState(() {
+                    _allowedWindowEnabled = value;
+                    _windowError = null;
+                  });
+                },
+              ),
+              if (_allowedWindowEnabled) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => _pickAllowedWindowTime(isStart: true),
+                        child: Text(
+                          'From ${_allowedWindowStart.format(context)}',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => _pickAllowedWindowTime(isStart: false),
+                        child: Text(
+                          'Until ${_allowedWindowEnd.format(context)}',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_windowError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _windowError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ],
+            if (_type != ReminderType.fixed &&
+                _type != ReminderType.location) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<int>(
                 initialValue: _recurrenceHours,
@@ -899,56 +1023,64 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
                 },
               ),
             ],
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Repeat alerts if missed'),
-              subtitle: const Text(
-                'Stop retrying after the selected time limit.',
-              ),
-              value: _missedRetriesEnabled,
-              onChanged: (value) {
-                setState(() => _missedRetriesEnabled = value);
-              },
-            ),
-            if (_missedRetriesEnabled) ...[
+            if (_type != ReminderType.location) ...[
               const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                initialValue: _missedRetryIntervalMinutes,
-                decoration: const InputDecoration(
-                  labelText: 'Retry interval',
-                  border: OutlineInputBorder(),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Repeat reminders if missed'),
+                subtitle: const Text(
+                  'Stop retrying after the selected time limit.',
                 ),
-                items: const [
-                  DropdownMenuItem(value: 15, child: Text('Every 15 minutes')),
-                  DropdownMenuItem(value: 30, child: Text('Every 30 minutes')),
-                  DropdownMenuItem(value: 60, child: Text('Every hour')),
-                ],
+                value: _missedRetriesEnabled,
                 onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _missedRetryIntervalMinutes = value);
-                  }
+                  setState(() => _missedRetriesEnabled = value);
                 },
               ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
-                initialValue: _missedRetryDurationHours,
-                decoration: const InputDecoration(
-                  labelText: 'Stop retrying after',
-                  border: OutlineInputBorder(),
+              if (_missedRetriesEnabled) ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  initialValue: _missedRetryIntervalMinutes,
+                  decoration: const InputDecoration(
+                    labelText: 'Retry interval',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 15,
+                      child: Text('Every 15 minutes'),
+                    ),
+                    DropdownMenuItem(
+                      value: 30,
+                      child: Text('Every 30 minutes'),
+                    ),
+                    DropdownMenuItem(value: 60, child: Text('Every hour')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _missedRetryIntervalMinutes = value);
+                    }
+                  },
                 ),
-                items: const [
-                  DropdownMenuItem(value: 1, child: Text('1 hour')),
-                  DropdownMenuItem(value: 2, child: Text('2 hours')),
-                  DropdownMenuItem(value: 4, child: Text('4 hours')),
-                  DropdownMenuItem(value: 8, child: Text('8 hours')),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _missedRetryDurationHours = value);
-                  }
-                },
-              ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  initialValue: _missedRetryDurationHours,
+                  decoration: const InputDecoration(
+                    labelText: 'Stop retrying after',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 1, child: Text('1 hour')),
+                    DropdownMenuItem(value: 2, child: Text('2 hours')),
+                    DropdownMenuItem(value: 4, child: Text('4 hours')),
+                    DropdownMenuItem(value: 8, child: Text('8 hours')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _missedRetryDurationHours = value);
+                    }
+                  },
+                ),
+              ],
             ],
             const SizedBox(height: 20),
             SizedBox(

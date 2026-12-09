@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:finalproject/models/reminder.dart';
 import 'package:finalproject/services/reminder_repository.dart';
 import 'package:finalproject/services/reminder_scheduler.dart';
+import 'package:finalproject/services/reminder_notification_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -142,5 +143,18 @@ void main() {
     expect(reminder.latitude, 34.0);
     expect(reminder.longitude, -118.25);
     expect(reminder.triggerRadiusMeters, 250.0);
+  });
+
+  test('notification sync identifies deleted reminder notifications', () {
+    final staleIds = ReminderNotificationService.staleNotificationIds(
+      scheduledNotifications: [
+        (id: 1, payload: 'kept-reminder'),
+        (id: 2, payload: 'deleted-reminder'),
+        (id: 3, payload: null),
+      ],
+      activeReminderIds: {'kept-reminder'},
+    );
+
+    expect(staleIds, {2});
   });
 }

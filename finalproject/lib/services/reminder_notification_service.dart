@@ -27,6 +27,21 @@ class ReminderNotificationService {
   bool get notificationsEnabled => _notificationsEnabled;
   bool get exactAlarmsEnabled => _exactAlarmsEnabled;
 
+  @visibleForTesting
+  static Set<int> staleNotificationIds({
+    required Iterable<({int id, String? payload})> scheduledNotifications,
+    required Set<String> activeReminderIds,
+  }) {
+    return scheduledNotifications
+        .where(
+          (notification) =>
+              notification.payload != null &&
+              !activeReminderIds.contains(notification.payload),
+        )
+        .map((notification) => notification.id)
+        .toSet();
+  }
+
   Future<void> initialize() async {
     if (!isSupported || _initialized) return;
 
@@ -152,8 +167,28 @@ class ReminderNotificationService {
   }
 
   Future<void> syncReminders(Iterable<Reminder> reminders) async {
-    if (!isSupported || !_initialized || !_notificationsEnabled) return;
-    for (final reminder in reminders) {
+    if (!isSupported || !_initialized) return;
+    final reminderList = reminders.toList();
+    final activeReminderIds = reminderList
+        .where(
+          (reminder) =>
+              reminder.isActive && reminder.type != ReminderType.location,
+        )
+        .map((reminder) => reminder.id)
+        .toSet();
+    final scheduledNotifications = await _plugin.pendingNotificationRequests();
+    final staleIds = staleNotificationIds(
+      scheduledNotifications: scheduledNotifications.map(
+        (notification) => (id: notification.id, payload: notification.payload),
+      ),
+      activeReminderIds: activeReminderIds,
+    );
+    for (final staleId in staleIds) {
+      await _plugin.cancel(id: staleId);
+    }
+
+    if (!_notificationsEnabled) return;
+    for (final reminder in reminderList) {
       await scheduleReminder(reminder);
     }
   }
