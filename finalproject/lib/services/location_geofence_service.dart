@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:native_geofence/native_geofence.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -63,41 +64,74 @@ class LocationGeofenceService {
 
   Future<void> initialize() async {
     if (!isSupported || _initialized) return;
-    await NativeGeofenceManager.instance.initialize();
-    await NativeGeofenceManager.instance.reCreateAfterReboot();
-    _initialized = true;
-    await refreshPermissionStatus();
+    try {
+      final manager = NativeGeofenceManager.instance;
+      await manager.initialize();
+      _initialized = true;
+      await manager.reCreateAfterReboot();
+      await refreshPermissionStatus();
+    } on NativeGeofenceException catch (error) {
+      _error =
+          'Location reminders could not initialize: '
+          '${error.message ?? error.code.name}.';
+    } on PlatformException catch (error) {
+      _error =
+          'Location reminders could not initialize: '
+          '${error.message ?? error.code}.';
+    }
   }
 
   Future<void> refreshPermissionStatus() async {
     if (!isSupported) return;
-    final foreground = await Permission.locationWhenInUse.status;
-    final background = await Permission.locationAlways.status;
-    _permissionGranted = foreground.isGranted && background.isGranted;
+    try {
+      final foreground = await Permission.locationWhenInUse.status;
+      final background = await Permission.locationAlways.status;
+      _permissionGranted = foreground.isGranted && background.isGranted;
+    } on PlatformException catch (error) {
+      _permissionGranted = false;
+      _error =
+          'Could not check location permission: ${error.message ?? error.code}.';
+    } on MissingPluginException catch (error) {
+      _permissionGranted = false;
+      _error = 'Location permissions are unavailable: ${error.message}.';
+    }
   }
 
   Future<bool> requestPermissions() async {
     if (!isSupported) return false;
+    await initialize();
+    if (!_initialized) return false;
     _error = null;
-    final foreground = await Permission.locationWhenInUse.request();
-    if (!foreground.isGranted) {
-      _permissionGranted = false;
-      _error = foreground.isPermanentlyDenied
-          ? 'Location access is blocked. Enable it in Android app settings.'
-          : 'Foreground location permission is required for geofences.';
-      return false;
-    }
+    try {
+      final foreground = await Permission.locationWhenInUse.request();
+      if (!foreground.isGranted) {
+        _permissionGranted = false;
+        _error = foreground.isPermanentlyDenied
+            ? 'Location access is blocked. Enable it in Android app settings.'
+            : 'Foreground location permission is required for geofences.';
+        return false;
+      }
 
-    final background = await Permission.locationAlways.request();
-    if (!background.isGranted) {
+      final background = await Permission.locationAlways.request();
+      if (!background.isGranted) {
+        _permissionGranted = false;
+        _error = background.isPermanentlyDenied
+            ? 'Allow background location in Android app settings to use geofences.'
+            : 'Background location permission is required for geofences.';
+        return false;
+      }
+      _permissionGranted = true;
+      return true;
+    } on PlatformException catch (error) {
       _permissionGranted = false;
-      _error = background.isPermanentlyDenied
-          ? 'Allow background location in Android app settings to use geofences.'
-          : 'Background location permission is required for geofences.';
+      _error =
+          'Could not request location access: ${error.message ?? error.code}.';
+      return false;
+    } on MissingPluginException catch (error) {
+      _permissionGranted = false;
+      _error = 'Location permissions are unavailable: ${error.message}.';
       return false;
     }
-    _permissionGranted = true;
-    return true;
   }
 
   Future<void> syncGeofences(Iterable<Reminder> reminders) async {
@@ -189,6 +223,12 @@ class LocationGeofenceService {
       _error =
           'Could not synchronize location reminders: '
           '${error.message ?? error.code.name}.';
+    } on PlatformException catch (error) {
+      _error =
+          'Could not synchronize location reminders: '
+          '${error.message ?? error.code}.';
+    } on MissingPluginException catch (error) {
+      _error = 'Location reminders are unavailable: ${error.message}.';
     }
   }
 
@@ -200,6 +240,14 @@ class LocationGeofenceService {
       _error =
           'Could not remove location reminder: '
           '${error.message ?? error.code.name}.';
+      return;
+    } on PlatformException catch (error) {
+      _error =
+          'Could not remove location reminder: '
+          '${error.message ?? error.code}.';
+      return;
+    } on MissingPluginException catch (error) {
+      _error = 'Location reminders are unavailable: ${error.message}.';
       return;
     }
     final preferences = await SharedPreferences.getInstance();

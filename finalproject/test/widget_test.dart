@@ -42,7 +42,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.add_circle_outline));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Repeat alerts if missed'));
+    await tester.tap(find.text('Repeat reminders if missed'));
     await tester.pumpAndSettle();
 
     expect(find.text('Retry interval'), findsOneWidget);
@@ -60,7 +60,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField).first, 'Study');
-    await tester.tap(find.text('Limit alerts to a time window'));
+    await tester.tap(find.text('Limit reminders to a time window'));
     await tester.pumpAndSettle();
     expect(find.textContaining('From '), findsOneWidget);
     expect(find.textContaining('Until '), findsOneWidget);
@@ -96,9 +96,9 @@ void main() {
     await tester.tap(find.text('Save reminder'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Limit alerts to a time window'), findsNothing);
+    expect(find.text('Limit reminders to a time window'), findsNothing);
     expect(find.text('Repeat every'), findsNothing);
-    expect(find.text('Repeat alerts if missed'), findsNothing);
+    expect(find.text('Repeat reminders if missed'), findsNothing);
     expect(
       find.text(
         'Enter valid coordinates and a radius from 100 to 10,000 meters.',
