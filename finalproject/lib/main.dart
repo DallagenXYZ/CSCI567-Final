@@ -182,7 +182,7 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
       Reminder(
         id: '2',
         title: 'Drink water',
-        description: 'Complete a glass of water.',
+        description: 'Drink a glass of water.',
         type: ReminderType.dynamic,
         scheduledAt: now.subtract(const Duration(hours: 2)),
         nextScheduledAt: now.add(const Duration(hours: 5)),
