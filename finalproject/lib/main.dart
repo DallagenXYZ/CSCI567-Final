@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'models/completion_history_entry.dart';
@@ -11,6 +12,11 @@ import 'services/reminder_scheduler.dart';
 import 'services/firebase_service.dart';
 import 'services/reminder_notification_service.dart';
 import 'services/location_geofence_service.dart';
+
+const _systemUiOverlayStyle = SystemUiOverlayStyle(
+  statusBarIconBrightness: Brightness.dark,
+  statusBarBrightness: Brightness.light,
+);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,22 +31,28 @@ class EasyRemindersApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'EasyReminders',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4F46E5)),
-        scaffoldBackgroundColor: const Color(0xFFF7F8FC),
-        cardTheme: const CardThemeData(
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(16)),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _systemUiOverlayStyle,
+      child: MaterialApp(
+        title: 'EasyReminders',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4F46E5)),
+          scaffoldBackgroundColor: const Color(0xFFF7F8FC),
+          appBarTheme: const AppBarTheme(
+            systemOverlayStyle: _systemUiOverlayStyle,
+          ),
+          cardTheme: const CardThemeData(
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(16)),
+            ),
           ),
         ),
+        home: const ReminderHomePage(),
       ),
-      home: const ReminderHomePage(),
     );
   }
 }
