@@ -132,11 +132,7 @@ class ReminderNotificationService {
 
     await cancelReminder(reminder.id);
     final now = DateTime.now();
-    final dueAt = ReminderScheduler.applyAllowedWindow(
-      reminder.nextScheduledAt ?? reminder.scheduledAt,
-      reminder.allowedWindowStart,
-      reminder.allowedWindowEnd,
-    );
+    final dueAt = ReminderScheduler.effectiveDueAt(reminder);
     final notificationTimes = <({DateTime scheduledAt, bool retry})>[];
 
     if (dueAt.isAfter(now)) {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'models/completion_history_entry.dart';
 import 'models/reminder.dart';
 import 'services/firebase_service.dart';
+import 'services/reminder_scheduler.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({
@@ -26,12 +27,12 @@ class DashboardPage extends StatelessWidget {
     final activeReminders = reminders.where((reminder) => reminder.isActive);
     final overdue = activeReminders.where((reminder) {
       if (reminder.type == ReminderType.location) return false;
-      final next = reminder.nextScheduledAt ?? reminder.scheduledAt;
+      final next = ReminderScheduler.effectiveDueAt(reminder);
       return next.isBefore(now);
     }).length;
     final upcoming = activeReminders.where((reminder) {
       if (reminder.type == ReminderType.location) return false;
-      final next = reminder.nextScheduledAt ?? reminder.scheduledAt;
+      final next = ReminderScheduler.effectiveDueAt(reminder);
       return !next.isBefore(now);
     }).length;
 
@@ -179,9 +180,12 @@ class ReminderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final next = reminder.nextScheduledAt ?? reminder.scheduledAt;
+    final next = ReminderScheduler.effectiveDueAt(reminder);
+    final isCompleted = !reminder.isActive;
     final overdue =
-        reminder.type != ReminderType.location && next.isBefore(DateTime.now());
+        reminder.isActive &&
+        reminder.type != ReminderType.location &&
+        next.isBefore(DateTime.now());
     final colors = Theme.of(context).colorScheme;
 
     return Card(
@@ -198,16 +202,24 @@ class ReminderCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: overdue
+                  color: isCompleted
+                      ? colors.surfaceContainerHighest
+                      : overdue
                       ? const Color(0xFFFFE8E6)
                       : colors.primaryContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  reminder.type == ReminderType.location
+                  isCompleted
+                      ? Icons.check_circle_outline
+                      : reminder.type == ReminderType.location
                       ? Icons.location_on_outlined
                       : Icons.notifications_outlined,
-                  color: overdue ? const Color(0xFFB42318) : colors.primary,
+                  color: isCompleted
+                      ? colors.onSurfaceVariant
+                      : overdue
+                      ? const Color(0xFFB42318)
+                      : colors.primary,
                 ),
               ),
               const SizedBox(width: 14),
@@ -229,7 +241,9 @@ class ReminderCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      reminder.type == ReminderType.location
+                      isCompleted
+                          ? 'Completed'
+                          : reminder.type == ReminderType.location
                           ? 'Will send a reminder when you enter the saved area'
                           : _nextReminderLabel(context, next),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -256,15 +270,17 @@ class ReminderCard extends StatelessWidget {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton.tonalIcon(
-                        onPressed: onComplete,
-                        icon: const Icon(Icons.check_circle_outline),
-                        label: const Text('Mark complete'),
+                    if (reminder.isActive) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.tonalIcon(
+                          onPressed: onComplete,
+                          icon: const Icon(Icons.check_circle_outline),
+                          label: const Text('Mark complete'),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -800,6 +816,24 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
         _type == ReminderType.fixed || _type == ReminderType.location
         ? null
         : Duration(hours: _recurrenceHours);
+    final windowStart =
+        _allowedWindowEnabled && _type != ReminderType.location
+        ? _allowedWindowStart
+        : null;
+    final windowEnd =
+        _allowedWindowEnabled && _type != ReminderType.location
+        ? _allowedWindowEnd
+        : null;
+    final nextScheduledAt = _type == ReminderType.location
+        ? _scheduledAt
+        : ReminderScheduler.applyAllowedWindow(
+            _scheduledAt,
+            windowStart,
+            windowEnd,
+          );
+    final isActive = existing != null && !existing.isActive
+        ? _type != ReminderType.fixed || nextScheduledAt.isAfter(DateTime.now())
+        : existing?.isActive ?? true;
     widget.onSave(
       Reminder(
         id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
@@ -816,19 +850,13 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
             _missedRetriesEnabled && _type != ReminderType.location
             ? Duration(hours: _missedRetryDurationHours)
             : null,
-        allowedWindowStart:
-            _allowedWindowEnabled && _type != ReminderType.location
-            ? _allowedWindowStart
-            : null,
-        allowedWindowEnd:
-            _allowedWindowEnabled && _type != ReminderType.location
-            ? _allowedWindowEnd
-            : null,
+        allowedWindowStart: windowStart,
+        allowedWindowEnd: windowEnd,
         latitude: latitude,
         longitude: longitude,
         triggerRadiusMeters: radius,
-        nextScheduledAt: _scheduledAt,
-        isActive: existing?.isActive ?? true,
+        nextScheduledAt: nextScheduledAt,
+        isActive: isActive,
         lastCompletedAt: existing?.lastCompletedAt,
         completions: existing?.completions,
       ),
