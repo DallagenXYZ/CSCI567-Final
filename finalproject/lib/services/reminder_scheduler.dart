@@ -35,24 +35,83 @@ class ReminderScheduler {
     return results;
   }
 
+  static DateTime effectiveDueAt(Reminder reminder) {
+    final raw = reminder.nextScheduledAt ?? reminder.scheduledAt;
+    if (reminder.type == ReminderType.location) return raw;
+    return applyAllowedWindow(
+      raw,
+      reminder.allowedWindowStart,
+      reminder.allowedWindowEnd,
+    );
+  }
+
   static Reminder complete(Reminder reminder, {DateTime? completedAt}) {
     final completionTime = completedAt ?? DateTime.now();
-    final interval = reminder.recurrenceInterval;
-    final next = interval == null
-        ? completionTime.add(const Duration(days: 1))
-        : completionTime.add(interval);
+    final updatedCompletions = [
+      ...reminder.completions,
+      ReminderCompletion(
+        completedAt: completionTime,
+        scheduledAt: effectiveDueAt(reminder),
+      ),
+    ];
 
-    return reminder.copyWith(
-      lastCompletedAt: completionTime,
-      nextScheduledAt: next,
-      completions: [
-        ...reminder.completions,
-        ReminderCompletion(
-          completedAt: completionTime,
-          scheduledAt: reminder.nextScheduledAt ?? reminder.scheduledAt,
-        ),
-      ],
-    );
+    switch (reminder.type) {
+      case ReminderType.fixed:
+        return reminder.copyWith(
+          lastCompletedAt: completionTime,
+          isActive: false,
+          completions: updatedCompletions,
+        );
+      case ReminderType.location:
+        return reminder.copyWith(
+          lastCompletedAt: completionTime,
+          isActive: true,
+          completions: updatedCompletions,
+        );
+      case ReminderType.recurring:
+        final interval =
+            reminder.recurrenceInterval != null &&
+                reminder.recurrenceInterval! > Duration.zero
+            ? reminder.recurrenceInterval!
+            : const Duration(days: 1);
+        final base = reminder.nextScheduledAt ?? reminder.scheduledAt;
+        var candidate = base.add(interval);
+        if (!candidate.isAfter(completionTime)) {
+          final elapsedMicros =
+              completionTime.difference(candidate).inMicroseconds;
+          final stepMicros = interval.inMicroseconds;
+          final missedSteps = (elapsedMicros ~/ stepMicros) + 1;
+          candidate = candidate.add(
+            Duration(microseconds: missedSteps * stepMicros),
+          );
+        }
+        final next = applyAllowedWindow(
+          candidate,
+          reminder.allowedWindowStart,
+          reminder.allowedWindowEnd,
+        );
+        return reminder.copyWith(
+          lastCompletedAt: completionTime,
+          nextScheduledAt: next,
+          completions: updatedCompletions,
+        );
+      case ReminderType.dynamic:
+        final interval =
+            reminder.recurrenceInterval != null &&
+                reminder.recurrenceInterval! > Duration.zero
+            ? reminder.recurrenceInterval!
+            : const Duration(days: 1);
+        final next = applyAllowedWindow(
+          completionTime.add(interval),
+          reminder.allowedWindowStart,
+          reminder.allowedWindowEnd,
+        );
+        return reminder.copyWith(
+          lastCompletedAt: completionTime,
+          nextScheduledAt: next,
+          completions: updatedCompletions,
+        );
+    }
   }
 
   static DateTime applyAllowedWindow(
