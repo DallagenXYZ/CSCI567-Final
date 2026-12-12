@@ -157,4 +157,150 @@ void main() {
 
     expect(staleIds, {2});
   });
+
+  test('completing a fixed reminder marks it inactive without rescheduling', () {
+    final scheduledAt = DateTime(2026, 12, 6, 9);
+    final completedAt = DateTime(2026, 12, 6, 10);
+    final reminder = Reminder(
+      id: 'once',
+      title: 'Pay rent',
+      description: '',
+      type: ReminderType.fixed,
+      scheduledAt: scheduledAt,
+      nextScheduledAt: scheduledAt,
+    );
+
+    final completed = ReminderScheduler.complete(
+      reminder,
+      completedAt: completedAt,
+    );
+
+    expect(completed.isActive, isFalse);
+    expect(completed.nextScheduledAt, scheduledAt);
+    expect(completed.lastCompletedAt, completedAt);
+    expect(completed.completions, hasLength(1));
+    expect(completed.completions.single.scheduledAt, scheduledAt);
+  });
+
+  test('completing a recurring reminder stays anchored to its schedule', () {
+    final scheduledAt = DateTime(2026, 12, 6, 8);
+    final reminder = Reminder(
+      id: 'recurring',
+      title: 'Take vitamins',
+      description: '',
+      type: ReminderType.recurring,
+      scheduledAt: scheduledAt,
+      nextScheduledAt: scheduledAt,
+      recurrenceInterval: const Duration(hours: 24),
+    );
+
+    final slightlyLate = ReminderScheduler.complete(
+      reminder,
+      completedAt: DateTime(2026, 12, 6, 9, 30),
+    );
+    expect(slightlyLate.nextScheduledAt, DateTime(2026, 12, 7, 8));
+
+    final early = ReminderScheduler.complete(
+      reminder,
+      completedAt: DateTime(2026, 12, 6, 7, 45),
+    );
+    expect(early.nextScheduledAt, DateTime(2026, 12, 7, 8));
+
+    final multiIntervalLate = ReminderScheduler.complete(
+      reminder,
+      completedAt: DateTime(2026, 12, 9, 9, 30),
+    );
+    expect(multiIntervalLate.nextScheduledAt, DateTime(2026, 12, 10, 8));
+  });
+
+  test('completing dynamic and recurring reminders applies allowed window', () {
+    final windowStart = const TimeOfDay(hour: 7, minute: 0);
+    final windowEnd = const TimeOfDay(hour: 10, minute: 0);
+
+    final dynamicReminder = Reminder(
+      id: 'dyn',
+      title: 'Stretch',
+      description: '',
+      type: ReminderType.dynamic,
+      scheduledAt: DateTime(2026, 12, 6, 8),
+      recurrenceInterval: const Duration(hours: 4),
+      allowedWindowStart: windowStart,
+      allowedWindowEnd: windowEnd,
+    );
+    final completedDynamic = ReminderScheduler.complete(
+      dynamicReminder,
+      completedAt: DateTime(2026, 12, 6, 9),
+    );
+    expect(completedDynamic.nextScheduledAt, DateTime(2026, 12, 7, 7));
+
+    final recurringReminder = Reminder(
+      id: 'rec',
+      title: 'Check mail',
+      description: '',
+      type: ReminderType.recurring,
+      scheduledAt: DateTime(2026, 12, 6, 12),
+      nextScheduledAt: DateTime(2026, 12, 6, 12),
+      recurrenceInterval: const Duration(hours: 24),
+      allowedWindowStart: windowStart,
+      allowedWindowEnd: windowEnd,
+    );
+    final completedRecurring = ReminderScheduler.complete(
+      recurringReminder,
+      completedAt: DateTime(2026, 12, 6, 12, 30),
+    );
+    expect(completedRecurring.nextScheduledAt, DateTime(2026, 12, 8, 7));
+  });
+
+  test('completing a location reminder keeps it active and preserves time', () {
+    final scheduledAt = DateTime(2026, 12, 6, 9);
+    final completedAt = DateTime(2026, 12, 6, 11);
+    final reminder = Reminder(
+      id: 'loc',
+      title: 'Buy groceries',
+      description: '',
+      type: ReminderType.location,
+      scheduledAt: scheduledAt,
+      nextScheduledAt: scheduledAt,
+      latitude: 34.0522,
+      longitude: -118.2437,
+      triggerRadiusMeters: 250,
+    );
+
+    final completed = ReminderScheduler.complete(
+      reminder,
+      completedAt: completedAt,
+    );
+
+    expect(completed.isActive, isTrue);
+    expect(completed.nextScheduledAt, scheduledAt);
+    expect(completed.lastCompletedAt, completedAt);
+    expect(completed.completions, hasLength(1));
+  });
+
+  test('effectiveDueAt applies window to timed reminders only', () {
+    final timed = Reminder(
+      id: 'timed',
+      title: 'Evening check',
+      description: '',
+      type: ReminderType.fixed,
+      scheduledAt: DateTime(2026, 12, 6, 23, 30),
+      allowedWindowStart: const TimeOfDay(hour: 7, minute: 0),
+      allowedWindowEnd: const TimeOfDay(hour: 22, minute: 0),
+    );
+    expect(ReminderScheduler.effectiveDueAt(timed), DateTime(2026, 12, 7, 7));
+
+    final location = Reminder(
+      id: 'loc',
+      title: 'Store',
+      description: '',
+      type: ReminderType.location,
+      scheduledAt: DateTime(2026, 12, 6, 23, 30),
+      allowedWindowStart: const TimeOfDay(hour: 7, minute: 0),
+      allowedWindowEnd: const TimeOfDay(hour: 22, minute: 0),
+    );
+    expect(
+      ReminderScheduler.effectiveDueAt(location),
+      DateTime(2026, 12, 6, 23, 30),
+    );
+  });
 }

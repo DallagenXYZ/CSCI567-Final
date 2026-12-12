@@ -172,4 +172,66 @@ void main() {
     expect(find.text('Completion history'), findsOneWidget);
     expect(find.text('Morning walk'), findsOneWidget);
   });
+
+  testWidgets('Inactive past-due reminder card shows Completed without button', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReminderCard(
+            reminder: Reminder(
+              id: 'done',
+              title: 'Submit form',
+              description: 'Completed one-time task',
+              type: ReminderType.fixed,
+              scheduledAt: DateTime(2020, 1, 1, 9),
+              nextScheduledAt: DateTime(2020, 1, 1, 9),
+              isActive: false,
+            ),
+            onEdit: () {},
+            onDelete: () {},
+            onComplete: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Mark complete'), findsNothing);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+  });
+
+  testWidgets('Reminder editor adjusts nextScheduledAt to allowed window', (
+    WidgetTester tester,
+  ) async {
+    final savedReminders = <Reminder>[];
+    final outOfWindow = DateTime(2026, 12, 15, 23, 30);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReminderEditorSheet(
+            reminder: Reminder(
+              id: 'late',
+              title: 'Late study',
+              description: '',
+              type: ReminderType.fixed,
+              scheduledAt: outOfWindow,
+              nextScheduledAt: outOfWindow,
+            ),
+            onSave: savedReminders.add,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Limit reminders to a time window'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save reminder'));
+    await tester.tap(find.text('Save reminder'));
+    await tester.pumpAndSettle();
+
+    expect(savedReminders, hasLength(1));
+    expect(savedReminders.single.nextScheduledAt, DateTime(2026, 12, 16, 7));
+  });
 }
