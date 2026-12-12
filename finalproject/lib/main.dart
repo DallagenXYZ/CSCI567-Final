@@ -219,7 +219,11 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
         description: 'A 20 minute walk around the neighborhood.',
         type: ReminderType.recurring,
         scheduledAt: now.add(const Duration(hours: 2)),
-        nextScheduledAt: now.add(const Duration(hours: 2)),
+        nextScheduledAt: ReminderScheduler.applyAllowedWindow(
+          now.add(const Duration(hours: 2)),
+          const TimeOfDay(hour: 7, minute: 0),
+          const TimeOfDay(hour: 10, minute: 0),
+        ),
         recurrenceInterval: const Duration(hours: 24),
         allowedWindowStart: const TimeOfDay(hour: 7, minute: 0),
         allowedWindowEnd: const TimeOfDay(hour: 10, minute: 0),
