@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
 
@@ -18,6 +20,26 @@ class ReminderNotificationService {
   static const _channelId = 'easy_reminders';
   static const _channelName = 'Reminder alerts';
   static const completeReminderActionId = 'complete_reminder';
+  static const _deviceStateChannel = MethodChannel(
+    'easy_reminders/device_state',
+  );
+  static const _unlockNotifiedPrefix = 'unlock_notified_';
+  static const _reminderNotificationDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      _channelId,
+      _channelName,
+      channelDescription: 'Scheduled alerts',
+      importance: Importance.high,
+      priority: Priority.high,
+      actions: [
+        AndroidNotificationAction(
+          completeReminderActionId,
+          'Complete',
+          showsUserInterface: true,
+        ),
+      ],
+    ),
+  );
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
@@ -25,6 +47,7 @@ class ReminderNotificationService {
   bool _notificationsEnabled = false;
   bool _exactAlarmsEnabled = false;
   Future<void> Function(String reminderId)? _onCompleteReminder;
+  Future<void> Function()? _onDeviceUnlocked;
   NotificationResponse? _pendingNotificationResponse;
 
   bool get isSupported =>
@@ -60,12 +83,35 @@ class ReminderNotificationService {
       ),
       onDidReceiveNotificationResponse: _handleNotificationResponse,
     );
+    _deviceStateChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onDeviceUnlocked') {
+        await _onDeviceUnlocked?.call();
+      }
+    });
     _initialized = true;
     await refreshPermissionStatus();
     final launchDetails = await _plugin.getNotificationAppLaunchDetails();
     if (launchDetails?.didNotificationLaunchApp ?? false) {
       final response = launchDetails?.notificationResponse;
       if (response != null) _handleNotificationResponse(response);
+    }
+  }
+
+  void setOnDeviceUnlocked(Future<void> Function()? handler) {
+    _onDeviceUnlocked = handler;
+  }
+
+  Future<bool> isDeviceUnlocked() async {
+    if (!isSupported) return false;
+    try {
+      return await _deviceStateChannel.invokeMethod<bool>(
+            'isDeviceUnlocked',
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
     }
   }
 
@@ -123,16 +169,63 @@ class ReminderNotificationService {
     return _notificationsEnabled;
   }
 
-  Future<void> scheduleReminder(Reminder reminder) async {
+  Future<void> scheduleReminder(
+    Reminder reminder, {
+    bool? deviceUnlocked,
+  }) async {
     if (!isSupported || !_initialized || !_notificationsEnabled) return;
     if (!reminder.isActive || reminder.type == ReminderType.location) {
       await cancelReminder(reminder.id);
       return;
     }
 
-    await cancelReminder(reminder.id);
     final now = DateTime.now();
     final dueAt = ReminderScheduler.effectiveDueAt(reminder);
+    final unlocked = deviceUnlocked ?? await isDeviceUnlocked();
+    if (unlocked && ReminderScheduler.shouldNotifyOnUnlock(reminder, now)) {
+      final preferences = await SharedPreferences.getInstance();
+      final key = '$_unlockNotifiedPrefix${reminder.id}';
+      if (preferences.getInt(key) == dueAt.millisecondsSinceEpoch) {
+        return;
+      }
+
+      await cancelReminder(reminder.id);
+      await preferences.setInt(key, dueAt.millisecondsSinceEpoch);
+      await _plugin.show(
+        id: _notificationId(reminder.id),
+        title: reminder.title,
+        body: reminder.description.isEmpty
+            ? 'Your reminder is due.'
+            : reminder.description,
+        notificationDetails: _reminderNotificationDetails,
+        payload: reminder.id,
+      );
+
+      final retryInterval = reminder.missedRetryInterval;
+      final retryDuration = reminder.missedRetryDuration;
+      if (retryInterval != null && retryDuration != null) {
+        final retryTimes = ReminderScheduler.missedRetryTimes(
+          dueAt: now,
+          now: now,
+          interval: retryInterval,
+          duration: retryDuration,
+          windowStart: reminder.allowedWindowStart,
+          windowEnd: reminder.allowedWindowEnd,
+        );
+        for (final (index, scheduledAt) in retryTimes.indexed) {
+          await _zonedScheduleReminder(
+            id: _notificationId('${reminder.id}:retry:$index'),
+            title: reminder.title,
+            body: 'Missed reminder: ${reminder.title}',
+            scheduledAt: scheduledAt,
+            payload: reminder.id,
+          );
+        }
+      }
+      return;
+    }
+
+    await cancelReminder(reminder.id);
     final notificationTimes = <({DateTime scheduledAt, bool retry})>[];
 
     if (dueAt.isAfter(now)) {
@@ -155,7 +248,7 @@ class ReminderNotificationService {
     }
 
     for (final (index, item) in notificationTimes.indexed) {
-      await _plugin.zonedSchedule(
+      await _zonedScheduleReminder(
         id: item.retry
             ? _notificationId('${reminder.id}:retry:$index')
             : _notificationId(reminder.id),
@@ -165,32 +258,30 @@ class ReminderNotificationService {
             : reminder.description.isEmpty
             ? 'Your reminder is due.'
             : reminder.description,
-        scheduledDate: timezone.TZDateTime.from(
-          item.scheduledAt,
-          timezone.local,
-        ),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            _channelId,
-            _channelName,
-            channelDescription: 'Scheduled alerts for your reminders.',
-            importance: Importance.high,
-            priority: Priority.high,
-            actions: [
-              AndroidNotificationAction(
-                completeReminderActionId,
-                'Mark complete',
-                showsUserInterface: true,
-              ),
-            ],
-          ),
-        ),
-        androidScheduleMode: _exactAlarmsEnabled
-            ? AndroidScheduleMode.exactAllowWhileIdle
-            : AndroidScheduleMode.inexactAllowWhileIdle,
+        scheduledAt: item.scheduledAt,
         payload: reminder.id,
       );
     }
+  }
+
+  Future<void> _zonedScheduleReminder({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime scheduledAt,
+    required String payload,
+  }) {
+    return _plugin.zonedSchedule(
+      id: id,
+      title: title,
+      body: body,
+      scheduledDate: timezone.TZDateTime.from(scheduledAt, timezone.local),
+      notificationDetails: _reminderNotificationDetails,
+      androidScheduleMode: _exactAlarmsEnabled
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+      payload: payload,
+    );
   }
 
   Future<void> cancelReminder(String reminderId) async {
@@ -202,6 +293,8 @@ class ReminderNotificationService {
         await _plugin.cancel(id: notification.id);
       }
     }
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove('$_unlockNotifiedPrefix$reminderId');
   }
 
   Future<void> syncReminders(Iterable<Reminder> reminders) async {
@@ -226,8 +319,22 @@ class ReminderNotificationService {
     }
 
     if (!_notificationsEnabled) return;
+    final unlocked = await isDeviceUnlocked();
     for (final reminder in reminderList) {
-      await scheduleReminder(reminder);
+      await scheduleReminder(reminder, deviceUnlocked: unlocked);
+    }
+  }
+
+  Future<void> notifyUnlockedWindowReminders(
+    Iterable<Reminder> reminders,
+  ) async {
+    if (!isSupported || !_initialized || !_notificationsEnabled) return;
+    if (!await isDeviceUnlocked()) return;
+    final now = DateTime.now();
+    for (final reminder in reminders) {
+      if (ReminderScheduler.shouldNotifyOnUnlock(reminder, now)) {
+        await scheduleReminder(reminder, deviceUnlocked: true);
+      }
     }
   }
 

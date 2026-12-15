@@ -64,7 +64,8 @@ class ReminderHomePage extends StatefulWidget {
   State<ReminderHomePage> createState() => _ReminderHomePageState();
 }
 
-class _ReminderHomePageState extends State<ReminderHomePage> {
+class _ReminderHomePageState extends State<ReminderHomePage>
+    with WidgetsBindingObserver {
   int _selectedIndex = 0;
   late List<Reminder> _reminders;
   ReminderRepository? _repository;
@@ -82,9 +83,13 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _reminders = [];
     ReminderNotificationService.instance.setOnCompleteReminder(
       _handleNotificationCompletion,
+    );
+    ReminderNotificationService.instance.setOnDeviceUnlocked(
+      _handleDeviceUnlocked,
     );
     _loadReminders();
     if (FirebaseService.status.isConfigured) {
@@ -156,11 +161,27 @@ class _ReminderHomePageState extends State<ReminderHomePage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_handleDeviceUnlocked());
+    }
+  }
+
+  Future<void> _handleDeviceUnlocked() async {
+    if (!_hasLoadedReminders) return;
+    await ReminderNotificationService.instance.notifyUnlockedWindowReminders(
+      _reminders,
+    );
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _firebaseAuthSubscription?.cancel();
     _firebaseReminderSubscription?.cancel();
     _firebaseHistorySubscription?.cancel();
     ReminderNotificationService.instance.setOnCompleteReminder(null);
+    ReminderNotificationService.instance.setOnDeviceUnlocked(null);
     super.dispose();
   }
 

@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/reminder.dart';
 
 class ReminderScheduler {
+  static const double dynamicNudgeFactor = 0.25;
+  static const Duration maxDynamicNudge = Duration(hours: 1);
   static List<DateTime> missedRetryTimes({
     required DateTime dueAt,
     required DateTime now,
@@ -75,16 +79,7 @@ class ReminderScheduler {
             ? reminder.recurrenceInterval!
             : const Duration(days: 1);
         final base = reminder.nextScheduledAt ?? reminder.scheduledAt;
-        var candidate = base.add(interval);
-        if (!candidate.isAfter(completionTime)) {
-          final elapsedMicros =
-              completionTime.difference(candidate).inMicroseconds;
-          final stepMicros = interval.inMicroseconds;
-          final missedSteps = (elapsedMicros ~/ stepMicros) + 1;
-          candidate = candidate.add(
-            Duration(microseconds: missedSteps * stepMicros),
-          );
-        }
+        final candidate = _nextRecurringAfter(base, interval, completionTime);
         final next = applyAllowedWindow(
           candidate,
           reminder.allowedWindowStart,
@@ -101,8 +96,14 @@ class ReminderScheduler {
                 reminder.recurrenceInterval! > Duration.zero
             ? reminder.recurrenceInterval!
             : const Duration(days: 1);
+        final base = effectiveDueAt(reminder);
+        final candidate = _nudgedDynamicNext(
+          base: base,
+          interval: interval,
+          completionTime: completionTime,
+        );
         final next = applyAllowedWindow(
-          completionTime.add(interval),
+          candidate,
           reminder.allowedWindowStart,
           reminder.allowedWindowEnd,
         );
@@ -112,6 +113,176 @@ class ReminderScheduler {
           completions: updatedCompletions,
         );
     }
+  }
+
+  static DateTime _nextRecurringAfter(
+    DateTime base,
+    Duration interval,
+    DateTime after,
+  ) {
+    var candidate = base.add(interval);
+    if (!candidate.isAfter(after)) {
+      final elapsedMicros = after.difference(candidate).inMicroseconds;
+      final stepMicros = interval.inMicroseconds;
+      final missedSteps = (elapsedMicros ~/ stepMicros) + 1;
+      candidate = candidate.add(
+        Duration(microseconds: missedSteps * stepMicros),
+      );
+    }
+    return candidate;
+  }
+
+  static DateTime _nudgedDynamicNext({
+    required DateTime base,
+    required Duration interval,
+    required DateTime completionTime,
+  }) {
+    final anchoredNext = _nextRecurringAfter(base, interval, completionTime);
+    final intervalMicros = interval.inMicroseconds;
+    final halfIntervalMicros = intervalMicros ~/ 2;
+    var offsetMicros =
+        completionTime.difference(base).inMicroseconds % intervalMicros;
+    if (offsetMicros > halfIntervalMicros) {
+      offsetMicros -= intervalMicros;
+    }
+    final rawNudgeMicros = (offsetMicros * dynamicNudgeFactor).round();
+    final maxNudgeMicros = math.min(
+      maxDynamicNudge.inMicroseconds,
+      intervalMicros ~/ 4,
+    );
+    final clampedNudgeMicros = rawNudgeMicros.clamp(
+      -maxNudgeMicros,
+      maxNudgeMicros,
+    );
+    final nudgeMinutes =
+        (clampedNudgeMicros / Duration.microsecondsPerMinute).round();
+    var candidate = anchoredNext.add(Duration(minutes: nudgeMinutes));
+    if (!candidate.isAfter(completionTime)) {
+      candidate = candidate.add(interval);
+    }
+    return candidate;
+  }
+
+  static ({DateTime start, DateTime end})? activeAllowedWindow(
+    DateTime now,
+    TimeOfDay? windowStart,
+    TimeOfDay? windowEnd,
+  ) {
+    if (windowStart == null || windowEnd == null) return null;
+    final startMinutes = windowStart.hour * 60 + windowStart.minute;
+    final endMinutes = windowEnd.hour * 60 + windowEnd.minute;
+    final nowMinutes = now.hour * 60 + now.minute;
+
+    if (startMinutes == endMinutes) {
+      if (nowMinutes != startMinutes) return null;
+      return (
+        start: DateTime(
+          now.year,
+          now.month,
+          now.day,
+          windowStart.hour,
+          windowStart.minute,
+        ),
+        end: DateTime(
+          now.year,
+          now.month,
+          now.day,
+          windowEnd.hour,
+          windowEnd.minute,
+          59,
+          999,
+          999,
+        ),
+      );
+    }
+
+    if (startMinutes < endMinutes) {
+      if (nowMinutes < startMinutes || nowMinutes > endMinutes) return null;
+      return (
+        start: DateTime(
+          now.year,
+          now.month,
+          now.day,
+          windowStart.hour,
+          windowStart.minute,
+        ),
+        end: DateTime(
+          now.year,
+          now.month,
+          now.day,
+          windowEnd.hour,
+          windowEnd.minute,
+          59,
+          999,
+          999,
+        ),
+      );
+    }
+
+    if (nowMinutes >= startMinutes) {
+      return (
+        start: DateTime(
+          now.year,
+          now.month,
+          now.day,
+          windowStart.hour,
+          windowStart.minute,
+        ),
+        end: DateTime(
+          now.year,
+          now.month,
+          now.day + 1,
+          windowEnd.hour,
+          windowEnd.minute,
+          59,
+          999,
+          999,
+        ),
+      );
+    }
+
+    if (nowMinutes <= endMinutes) {
+      return (
+        start: DateTime(
+          now.year,
+          now.month,
+          now.day - 1,
+          windowStart.hour,
+          windowStart.minute,
+        ),
+        end: DateTime(
+          now.year,
+          now.month,
+          now.day,
+          windowEnd.hour,
+          windowEnd.minute,
+          59,
+          999,
+          999,
+        ),
+      );
+    }
+
+    return null;
+  }
+
+  static bool shouldNotifyOnUnlock(Reminder reminder, DateTime now) {
+    if (!reminder.isActive || reminder.type == ReminderType.location) {
+      return false;
+    }
+    final window = activeAllowedWindow(
+      now,
+      reminder.allowedWindowStart,
+      reminder.allowedWindowEnd,
+    );
+    if (window == null) return false;
+    final dueAt = effectiveDueAt(reminder);
+    if (dueAt.isAfter(window.end)) return false;
+    if (reminder.lastCompletedAt != null &&
+        !reminder.lastCompletedAt!.isBefore(window.start)) {
+      return false;
+    }
+    return true;
   }
 
   static DateTime applyAllowedWindow(

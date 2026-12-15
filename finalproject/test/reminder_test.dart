@@ -10,7 +10,7 @@ import 'package:finalproject/services/reminder_notification_service.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('scheduler uses completion-relative recurrence', () {
+  test('scheduler nudges dynamic reminders toward completion time', () {
     final completedAt = DateTime(2026, 12, 6, 10);
     final reminder = Reminder(
       id: 'water',
@@ -26,10 +26,7 @@ void main() {
       completedAt: completedAt,
     );
 
-    expect(
-      completed.nextScheduledAt,
-      completedAt.add(const Duration(hours: 2)),
-    );
+    expect(completed.nextScheduledAt, DateTime(2026, 12, 6, 11, 15));
     expect(completed.lastCompletedAt, completedAt);
     expect(completed.completions, hasLength(1));
   });
@@ -301,6 +298,230 @@ void main() {
     expect(
       ReminderScheduler.effectiveDueAt(location),
       DateTime(2026, 12, 6, 23, 30),
+    );
+  });
+
+  test('dynamic nudge adjusts without large time swings', () {
+    final baseDue = DateTime(2026, 12, 6, 8);
+    final reminder = Reminder(
+      id: 'habit',
+      title: 'Journal',
+      description: '',
+      type: ReminderType.dynamic,
+      scheduledAt: baseDue,
+      nextScheduledAt: baseDue,
+      recurrenceInterval: const Duration(hours: 24),
+    );
+
+    final late = ReminderScheduler.complete(
+      reminder,
+      completedAt: DateTime(2026, 12, 6, 10),
+    );
+    expect(late.nextScheduledAt, DateTime(2026, 12, 7, 8, 30));
+
+    final early = ReminderScheduler.complete(
+      reminder,
+      completedAt: DateTime(2026, 12, 6, 7),
+    );
+    expect(early.nextScheduledAt, DateTime(2026, 12, 7, 7, 45));
+
+    final cappedSwing = ReminderScheduler.complete(
+      reminder,
+      completedAt: DateTime(2026, 12, 6, 18),
+    );
+    expect(cappedSwing.nextScheduledAt, DateTime(2026, 12, 7, 9));
+
+    final multiDayOverdue = Reminder(
+      id: 'habit-late',
+      title: 'Journal',
+      description: '',
+      type: ReminderType.dynamic,
+      scheduledAt: DateTime(2026, 12, 1, 8),
+      nextScheduledAt: DateTime(2026, 12, 1, 8),
+      recurrenceInterval: const Duration(hours: 24),
+    );
+    final wrapped = ReminderScheduler.complete(
+      multiDayOverdue,
+      completedAt: DateTime(2026, 12, 6, 12),
+    );
+    expect(wrapped.nextScheduledAt, DateTime(2026, 12, 7, 9));
+  });
+
+  test('dynamic nudge respects allowed notification window', () {
+    final reminder = Reminder(
+      id: 'dyn-window',
+      title: 'Evening wrap-up',
+      description: '',
+      type: ReminderType.dynamic,
+      scheduledAt: DateTime(2026, 12, 6, 21, 50),
+      nextScheduledAt: DateTime(2026, 12, 6, 21, 50),
+      recurrenceInterval: const Duration(hours: 24),
+      allowedWindowStart: const TimeOfDay(hour: 7, minute: 0),
+      allowedWindowEnd: const TimeOfDay(hour: 22, minute: 0),
+    );
+
+    final completed = ReminderScheduler.complete(
+      reminder,
+      completedAt: DateTime(2026, 12, 6, 23, 50),
+    );
+    expect(completed.nextScheduledAt, DateTime(2026, 12, 8, 7));
+  });
+
+  test('activeAllowedWindow handles normal and overnight windows', () {
+    final normal = ReminderScheduler.activeAllowedWindow(
+      DateTime(2026, 12, 6, 9, 30),
+      const TimeOfDay(hour: 7, minute: 0),
+      const TimeOfDay(hour: 22, minute: 0),
+    );
+    expect(normal?.start, DateTime(2026, 12, 6, 7));
+    expect(normal?.end, DateTime(2026, 12, 6, 22, 0, 59, 999, 999));
+
+    expect(
+      ReminderScheduler.activeAllowedWindow(
+        DateTime(2026, 12, 6, 23, 0),
+        const TimeOfDay(hour: 7, minute: 0),
+        const TimeOfDay(hour: 22, minute: 0),
+      ),
+      isNull,
+    );
+
+    final overnightEarly = ReminderScheduler.activeAllowedWindow(
+      DateTime(2026, 12, 7, 2, 0),
+      const TimeOfDay(hour: 20, minute: 0),
+      const TimeOfDay(hour: 5, minute: 0),
+    );
+    expect(overnightEarly?.start, DateTime(2026, 12, 6, 20));
+    expect(overnightEarly?.end, DateTime(2026, 12, 7, 5, 0, 59, 999, 999));
+
+    final overnightEvening = ReminderScheduler.activeAllowedWindow(
+      DateTime(2026, 12, 6, 21, 0),
+      const TimeOfDay(hour: 20, minute: 0),
+      const TimeOfDay(hour: 5, minute: 0),
+    );
+    expect(overnightEvening?.start, DateTime(2026, 12, 6, 20));
+    expect(overnightEvening?.end, DateTime(2026, 12, 7, 5, 0, 59, 999, 999));
+  });
+
+  test('shouldNotifyOnUnlock checks window, due date, and completion', () {
+    const windowStart = TimeOfDay(hour: 7, minute: 0);
+    const windowEnd = TimeOfDay(hour: 22, minute: 0);
+
+    final laterTodayInWindow = Reminder(
+      id: 'today',
+      title: 'Read',
+      description: '',
+      type: ReminderType.fixed,
+      scheduledAt: DateTime(2026, 12, 6, 20, 0),
+      allowedWindowStart: windowStart,
+      allowedWindowEnd: windowEnd,
+    );
+    expect(
+      ReminderScheduler.shouldNotifyOnUnlock(
+        laterTodayInWindow,
+        DateTime(2026, 12, 6, 9, 0),
+      ),
+      isTrue,
+    );
+    expect(
+      ReminderScheduler.shouldNotifyOnUnlock(
+        laterTodayInWindow,
+        DateTime(2026, 12, 6, 23, 0),
+      ),
+      isFalse,
+    );
+
+    final overdueInWindow = Reminder(
+      id: 'overdue',
+      title: 'Overdue task',
+      description: '',
+      type: ReminderType.fixed,
+      scheduledAt: DateTime(2026, 12, 5, 15, 0),
+      allowedWindowStart: windowStart,
+      allowedWindowEnd: windowEnd,
+    );
+    expect(
+      ReminderScheduler.shouldNotifyOnUnlock(
+        overdueInWindow,
+        DateTime(2026, 12, 6, 8, 0),
+      ),
+      isTrue,
+    );
+
+    final tomorrowInWindow = Reminder(
+      id: 'tomorrow',
+      title: 'Tomorrow task',
+      description: '',
+      type: ReminderType.fixed,
+      scheduledAt: DateTime(2026, 12, 7, 9, 0),
+      allowedWindowStart: windowStart,
+      allowedWindowEnd: windowEnd,
+    );
+    expect(
+      ReminderScheduler.shouldNotifyOnUnlock(
+        tomorrowInWindow,
+        DateTime(2026, 12, 6, 9, 0),
+      ),
+      isFalse,
+    );
+
+    final alreadyCompletedInWindow = Reminder(
+      id: 'completed-today',
+      title: 'Hydrate',
+      description: '',
+      type: ReminderType.dynamic,
+      scheduledAt: DateTime(2026, 12, 6, 10, 0),
+      nextScheduledAt: DateTime(2026, 12, 6, 11, 0),
+      lastCompletedAt: DateTime(2026, 12, 6, 8, 0),
+      allowedWindowStart: windowStart,
+      allowedWindowEnd: windowEnd,
+    );
+    expect(
+      ReminderScheduler.shouldNotifyOnUnlock(
+        alreadyCompletedInWindow,
+        DateTime(2026, 12, 6, 9, 0),
+      ),
+      isFalse,
+    );
+
+    final noWindow = Reminder(
+      id: 'no-window',
+      title: 'Plain',
+      description: '',
+      type: ReminderType.fixed,
+      scheduledAt: DateTime(2026, 12, 6, 10, 0),
+    );
+    expect(
+      ReminderScheduler.shouldNotifyOnUnlock(
+        noWindow,
+        DateTime(2026, 12, 6, 9, 0),
+      ),
+      isFalse,
+    );
+
+    final inactive = laterTodayInWindow.copyWith(isActive: false);
+    expect(
+      ReminderScheduler.shouldNotifyOnUnlock(
+        inactive,
+        DateTime(2026, 12, 6, 9, 0),
+      ),
+      isFalse,
+    );
+
+    final location = Reminder(
+      id: 'loc-win',
+      title: 'Store',
+      description: '',
+      type: ReminderType.location,
+      scheduledAt: DateTime(2026, 12, 6, 10, 0),
+      allowedWindowStart: windowStart,
+      allowedWindowEnd: windowEnd,
+    );
+    expect(
+      ReminderScheduler.shouldNotifyOnUnlock(
+        location,
+        DateTime(2026, 12, 6, 9, 0),
+      ),
+      isFalse,
     );
   });
 }

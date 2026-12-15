@@ -989,7 +989,7 @@ class _ReminderEditorSheetState extends State<ReminderEditorSheet> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Limit reminders to a time window'),
                 subtitle: const Text(
-                  'Move reminders outside this window to the next available time.',
+                  'This will limit reminders to being scheduled only during the selected window.',
                 ),
                 value: _allowedWindowEnabled,
                 onChanged: (value) {
